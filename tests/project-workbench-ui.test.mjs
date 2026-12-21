@@ -6,7 +6,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
 const bundle=await build({
-  stdin:{contents:'export { WorkspacePanel } from "./src/view/workspace"; export { fromReport } from "./src/projectLogic"; export { liveLogicLayout,projectLayout,logicLayout } from "./src/view/logicLayout"; export {changeFlags,layerChanges,LayerNotice,ChangeList,ChangeDetail} from "./src/view/liveChanges";',
+  stdin:{contents:'export { GrowthBar,GrowthPanel } from "./src/view/growthPanel"; export { WorkspacePanel } from "./src/view/workspace"; export { fromReport } from "./src/projectLogic"; export { liveLogicLayout,projectLayout,logicLayout } from "./src/view/logicLayout"; export {changeFlags,layerChanges,LayerNotice,ChangeList,ChangeDetail} from "./src/view/liveChanges";',
     resolveDir:process.cwd()},
   bundle:true,platform:"node",format:"cjs",write:false,loader:{".css":"empty"},packages:"external",
 });
@@ -17,7 +17,27 @@ new Function("module","exports","require",bundle.outputFiles[0].text)(instance,i
   id=>id.endsWith(".css")?{}:require(id));
 const {WorkspacePanel,fromReport,liveLogicLayout,projectLayout,logicLayout}=instance.exports;
 const noop=()=>{};
-const {changeFlags,layerChanges,LayerNotice}=instance.exports;
+const {changeFlags,layerChanges,LayerNotice,GrowthBar,GrowthPanel}=instance.exports;
+
+test("an AI branch marks its business, its exact child and the possible outcome, with links to both revisions",()=>{
+  const source=(line,revision=2)=>({file:"orders.py",line,endLine:line,revision});
+  const anchor={id:"overview/price/fee",root:"overview/price",business:"计算金额",title:"计算价格",
+    ref:source(3,1),basis:"同一函数内的原图依据"};
+  const impacts=[{id:"overview/reply",title:"报价",reason:"可能改为等待报价",via:"金额",ref:source(5,1)}];
+  const title="大单单独报价",item={direct:[],possible:[],explanation:{title,patch:{anchor:anchor.id,impacts}}};
+  const flags=changeFlags([{items:[item]}]);
+  assert.equal(flags.get(anchor.root).badge,"分支接入");
+  assert.equal(flags.get(anchor.id).badge,"分支接入");
+  assert.equal(flags.get(impacts[0].id).caption,impacts[0].reason);
+  assert.equal(changeFlags([{items:[item]}],false,false,false).size,0);
+  const flow={id:"new",title,file:"orders.py",entry:source(4),links:[],branch:{anchor,impacts,when:"遇到大单"},
+    steps:[{title:"判定规模",detail:"检查订单规模",refs:[source(4)]},{title:"请求报价",detail:"转入人工报价",refs:[source(5)]}]};
+  const bar=renderToStaticMarkup(createElement(GrowthBar,{flow,choices:[flow]}));
+  for(const label of ["AI 新增分支",title,"遇到大单","可能影响 报价","展开 2 步","接入与影响"])assert.ok(bar.includes(label),label);
+  const panel=renderToStaticMarkup(createElement(GrowthPanel,{flow,base:1,step:1,send:noop,close:noop,jump:noop}));
+  for(const label of ["计算金额 › 计算价格","转入人工报价","原图 R1","新增 R2","orders.py · L5","源码差异",impacts[0].reason])
+    assert.ok(panel.includes(label),label);
+});
 
 test("a parent handoff and separate child topics retain distinct direct and candidate evidence",()=>{
   const topic=(id,line,candidate=false)=>{

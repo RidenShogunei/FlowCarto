@@ -1,3 +1,4 @@
+import { projectPatch, validatePatch } from "./businessPatch";
 import {reviewRetry} from "./reviewRetry";
 import { BusinessBaseline, sameSelection, selectionOf, type BusinessChanges, type BusinessChange, type LocalQuestion } from "./businessChanges";
 import { restrictedLine } from "./businessEvidence";
@@ -20,12 +21,13 @@ function validated(q:LocalQuestion,value:Explanation):Explanation{
   const {candidates}=JSON.parse(q.input) as {candidates:{id:string;title:string}[]};
   const match=candidates.find(t=>t.id===value.parent);
   const title=safeText(value.title);
-  return {what:safeText(value.what),risk:safeText(value.risk),title:title&&title.length<=42?title:undefined,
+  const patch=value.added===true&&title&&title.length<=42?validatePatch(q,value.patch):undefined;
+  return {what:safeText(value.what),risk:safeText(value.risk),title:title&&title.length<=42?title:undefined,patch,
     parent:match?.id,parentTitle:match?.title,added:value.added===true};
 }
 
-// An answer can annotate known diffs. Neither location, connectivity nor
-// ownership of a node can be changed by a response from the model.
+// One bounded request for both the explanation and an optional graph edit.
+// Validate a cached plan again against the current question before projection.
 async function explain(profile:ModelProfile,signal:AbortSignal,questions:LocalQuestion[]){
   const connection=modelConnection(profile,signal,undefined,"analysis");
   try{
@@ -37,7 +39,10 @@ async function explain(profile:ModelProfile,signal:AbortSignal,questions:LocalQu
         "outline 为 true 时仅有变动的声明和调用摘要，禁止推断具体条件、结果或声称已通读源码。只说明可见的职责与连接变化，并注明需核对函数体。",
         "若有 previousDeclarations，结合原常量声明说明变更前后的数值和边界，不能确认作用域时注明。检查同一判断中的其他分支，避免遗漏例外。",
         "标题写业务变化，避免函数和文件名。多处属于同一业务时使用相同标题。新增用户可感知的规则才标 added。缺少直接依据时，可从当前项 candidates 中选择最可能的所属业务 id 作为 parent，证据不足填空字符串。",
-        '仅返回 {"items":[{"id":"输入的编号","title":"简短的业务变化","what":"条件与行为的具体变化","risk":"可能影响及理由或不确定性","parent":"","added":false}]}。每条输入各给一项。'
+        "如果有 graph，判断是否新增以前没有的业务行为。即使在原函数里，只要引入新的触发条件和处理结果，也要设置 added=true 并提出 patch。单纯调参、移除、重命名、格式变化不新增节点。不要重复为同一功能的定义和调用建节点。",
+        "patch.anchor 必须选择 graph.anchors 中最贴切的 id。旧子规则含义不符时选父业务，不要按距离强行归入相邻规则。when 写明触发条件。steps 按业务顺序写 1 至 6 步，每步 line 必须是该条 after 数组从 1 起的真实行号，指向支撑这一步的代码。使用业务语言，区分判断和产生的结果。",
+        "impacts 只从 graph.downstream 中选择 from 与所选 anchor 的 root 相同、确有影响可能的 id，优先直接下游，逐项说明具体影响和原因。没有则填 []。没有可靠接入位置时省略 patch，只给说明。禁止编造编号、调用或实际执行结果。",
+        '仅返回 {"items":[{"id":"输入的编号","title":"简短业务名称","what":"条件与行为的具体变化","risk":"可能影响及理由或不确定性","parent":"","added":true,"patch":{"anchor":"原图节点id","when":"触发条件","steps":[{"title":"业务动作","detail":"具体逻辑","line":1}],"impacts":[{"id":"下游id","reason":"可能改变的行为及原因"}]}}]}。每条输入各给一项。'
       ].join("\n")},
       {role:"user",content:JSON.stringify(questions.map(q=>({id:q.key,...JSON.parse(q.input)})))}
     ]});
@@ -58,6 +63,7 @@ async function explain(profile:ModelProfile,signal:AbortSignal,questions:LocalQu
  * enqueue an overview, child graph, or workspace-wide model job. */
 export class BusinessWatch {
   private graph?:BusinessBaseline;
+  private reviewing=false;
   private memo=new Map<string,Explanation>();
   private pending?:ReturnType<BusinessBaseline["compare"]>;
   private timer?:ReturnType<typeof setTimeout>;
@@ -163,12 +169,28 @@ export class BusinessWatch {
         const reading=items.find(item=>item.file===flow.file&&item.kind==="added")?.explanation;
         return reading?{...flow,title:reading.title??flow.title,reading}:flow;
       });
-      return {...value.state,items,additions,status:live?status:undefined,progress:{
+      const branches=items.flatMap(item=>{
+        const q=questions.get(item.key);
+        return q&&item.explanation?.patch?projectPatch(item,q)??[]:[];
+      });
+      const impact=value.state.impact;
+      const preferLocal=impact?.patchable&&(this.reviewing||branches.length>0);
+      return {...value.state,items,additions:branches.length?[...branches,...(additions??[])]:additions,
+        impact:preferLocal?{mode:"local",reason:"沿用原图，局部核对业务分支和影响范围",patchable:true}:impact,
+        status:live?status:undefined,progress:{
         done,total:value.questions.length,active:live?this.inFlight.filter(q=>questions.get(q.key)?.input===q.input).map(q=>q.key):[],
         failed:live?[...this.failed]:[],since:live?this.since:undefined,timeout:live&&this.timedOut}};
     };
     const current=decorate(batch,true);
-    this.displayed=this.overview?{...decorate(this.overview,false),round:current}:current;
+    if(!this.overview){this.displayed=current;return;}
+    const full=decorate(this.overview,false);
+    // The current round can use a different source baseline and therefore a
+    // different question digest. Keep prior branches only for surviving diffs.
+    const additions=current.additions?.filter(a=>a.branch&&full.items.some(i=>i.file===a.file&&i.after&&
+      i.after.line<=a.entry.endLine&&a.entry.line<=i.after.endLine))??[];
+    if(additions.length)full.additions=[...additions,...(full.additions??[]).filter(a=>!a.branch||
+      !additions.some(b=>b.file===a.file&&b.entry.line===a.entry.line))];
+    this.displayed={...full,round:current};
   }
   private finish(){
     if(!this.pending)return;
@@ -176,6 +198,7 @@ export class BusinessWatch {
   }
   sync(revision:Revision,selection:ModelScopeSelection,profile?:ModelProfile){
     const graph=this.graph;
+    this.reviewing=!!profile;
     if(!graph||revision.id<graph.revision.id||!sameSelection(graph.report,selection)){
       this.cancel();this.pending=undefined;this.overview=undefined;this.displayed=undefined;return;
     }
@@ -190,7 +213,7 @@ export class BusinessWatch {
       if(full.state.index==="building"&&this.displayed?.additions?.length){
         // Preserve geometry during a save. Evidence remains revision-labelled
         // until the current index confirms it. A removed file vanishes immediately.
-        full.state.additions=this.displayed.additions.filter(a=>Object.hasOwn(revision.files,a.file))
+        full.state.additions=this.displayed.additions.filter(a=>!a.branch&&Object.hasOwn(revision.files,a.file))
           .map(a=>({...a,pending:true}));
       }
       if(!this.history&&this.pending){

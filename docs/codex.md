@@ -4,7 +4,7 @@ FlowCarto 有两个独立安装包。VSIX 提供编辑器里的实时工作台�
 
 ## 从本地目录安装
 
-主分支 2.7.0 可用 `npm run package:beta` 生成 `dist/flowcarto-codex-2.7.0.zip`。也可[下载已发布的 2.6.1 内测版 ZIP](https://github.com/RidenShogunei/FlowCarto/releases/download/v2.6.1-beta.1/flowcarto-codex-2.6.1.zip)。需要下方的插件目录结构，请选择文件名包含 codex 的附件。
+主分支 2.8.0 可用 `npm run package:beta` 生成 `dist/flowcarto-codex-2.8.0.zip`。也可[下载已发布的 2.6.1 内测版 ZIP](https://github.com/RidenShogunei/FlowCarto/releases/download/v2.6.1-beta.1/flowcarto-codex-2.6.1.zip)。需要下方的插件目录结构，请选择文件名包含 codex 的附件。
 
 需要支持 `codex plugin` 的 Codex、Node.js 22+ 和 Git。分析 Python 时还需要 Python 3.11+，Windows 使用 `python`，其他系统使用 `python3`。请在能读取本地项目的 Codex 会话中使用。
 

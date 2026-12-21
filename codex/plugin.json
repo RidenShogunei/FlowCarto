@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "flowcarto",
-  "version": "2.7.0",
+  "version": "2.8.0",
   "description": "【内测】在 Codex 中用 AI 提炼多层业务流程，保存后跟踪规则变化，从业务节点下钻到条件、调用与源码。",
   "license": "MIT",
   "extensions": {

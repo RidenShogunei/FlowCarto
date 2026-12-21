@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import "./liveChanges.css";
 
 type Flag="direct"|"nested"|"candidate"|"possible";
-export function changeFlags(topics:Topic[],includeImpacts=false,recent=false){
+export function changeFlags(topics:Topic[],includeImpacts=false,recent=false,showBranches=true){
   const flags=new Map<string,{kind:Flag;item:BusinessChange;caption?:string;badge?:string}>();
   const weight={direct:4,nested:3,candidate:2,possible:1};
   function mark(key:string,kind:Flag,item:BusinessChange,caption?:string,badge?:string){
@@ -14,6 +14,14 @@ export function changeFlags(topics:Topic[],includeImpacts=false,recent=false){
   }
   for(const topic of topics)for(const item of topic.items){
     if(item.attachment?.external)continue;
+    const patch=item.explanation?.patch;
+    if(patch&&showBranches){
+      const parts=patch.anchor.split("/");
+      for(let i=2;i<=parts.length;i++)mark(parts.slice(0,i).join("/"),"candidate",item,
+        "接入「"+item.explanation!.title+"」","分支接入");
+      for(const effect of patch.impacts)mark(effect.id,"possible",item,effect.reason,"可能影响");
+      if(!includeImpacts)continue;
+    }
     const fact=visibleFact(item,recent);
     const paired=fact?.predicate&&topic.items.length===2&&topic.items.every(i=>visibleFact(i,recent)?.predicate===fact.predicate);
     for(const target of [...item.direct,...candidates(item)]){
@@ -89,6 +97,10 @@ function stage(live:BusinessChanges,active:boolean){
 }
 function itemStage(live:BusinessChanges,item:BusinessChange){
   if(item.localReason)return item.localReason;
+  if(item.explanation?.patch)return "AI 分支已加入原图";
+  if(item.explanation?.added&&!item.attachment&&!item.outline&&
+     !live.additions?.some(a=>!a.branch&&(a.file===item.file||a.module?.files.some(r=>r.file===item.file))))
+    return "已解读，接入依据不足";
   if(item.explanation)return item.outline?"已解读函数摘要":"已解读";
   if(live.progress?.failed.includes(item.key))return live.progress.timeout?"AI 已超时":"AI 解读失败";
   if(live.progress?.active.includes(item.key))return "AI 解读中";
@@ -173,27 +185,28 @@ export function ChangeList({live,topics,current,open,send,expanded,filter,select
         const item=expanded&&path?t.items.find(i=>i.file===path)!:
           t.items.find(i=>i.direct.some(n=>n.id===t.anchor?.id)||i.possible.some(n=>n.id===t.anchor?.id))??t.items[0];
         const at=t.anchor?.title;
-        const addition=full.additions?.find(a=>a.module?.files.some(r=>r.file===item.file));
+        const addition=full.additions?.find(a=>a.branch?.key===item.key||a.module?.files.some(r=>r.file===item.file));
+        const branch=addition?.branch;
         const helper=item.attachment?.external;
         const summary=helper?item.attachment?.signals.join("、"):!recent&&item.explanation?.what;
-        const title=factSummary(t.items,recent)??t.title;
+        const title=branch?addition.title:factSummary(t.items,recent)??t.title;
         const checking=!!t.items.some(i=>live.progress?.active.includes(i.key));
         return <div className="lc-entry" key={t.key} data-current={current?.key===t.key}>
           <div className="lc-summary">
             <div>{!expanded&&topics.length>1&&!current&&<button className="lc-more" onClick={toggle}>全部 {topics.length} 项</button>}
               <span className="lc-rev">R{t.touched}</span>
               <strong title={title}>{title}</strong>
-              <small data-proven={!!t.direct.length||!!addition} data-extra={helper}>{addition?"已归入模块":t.status}</small>
+              <small data-proven={!!t.direct.length||!!addition} data-extra={helper}>{branch?"AI 新增分支":addition?"已归入模块":t.status}</small>
               {checking&&<span className="lc-rev">解读中</span>}</div>
             <FactLine topic={t} recent={recent}/>
-            {expanded&&<p>{addition?"新增模块 · "+addition.title:helper?"独立入口":at?(t.direct.length?"所在规则":"候选位置")+" · "+at:"尚未关联到原图"}
+            {expanded&&<p>{branch?"接入 · "+branch.anchor.business+" › "+branch.anchor.title:addition?"新增模块 · "+addition.title:helper?"独立入口":at?(t.direct.length?"所在规则":"候选位置")+" · "+at:"尚未关联到原图"}
               {"　"}{short(item.file)}{new Set(t.items.map(x=>x.file)).size>1?" 等 "+new Set(t.items.map(x=>x.file)).size+" 个文件":""}
               {" · "+t.items.length+" 处 · "+itemStage(live,item)}</p>}
             {expanded&&summary&&<p className="lc-what">{summary}</p>}
           </div>
           <div className="lc-ops">
-            <button onClick={()=>open(t,"locate",item)}>{addition?"查看模块":helper?"查看评测接入":at?"定位规则":"查看改动"}</button>
-            {!helper&&at&&<button onClick={()=>open(t,"impact",item)}>查看全局影响</button>}
+            <button onClick={()=>open(t,"locate",item)}>{branch?"展开分支":addition?"查看模块":helper?"查看评测接入":at?"定位规则":"查看改动"}</button>
+            {!helper&&(at||branch)&&<button onClick={()=>open(t,"impact",item)}>{branch?"接入与影响":"查看全局影响"}</button>}
             {item.kind!=="unavailable"&&<button title={"打开 "+item.file+" 的差异"} onClick={()=>difference(live,item,send,recent)}>源码差异 ↗</button>}
           </div>
         </div>;

@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {build} from "esbuild";
+import {createServer} from "node:http";
+import {once} from "node:events";
 
 const result=await build({
   stdin:{contents:["businessChanges","businessAtlas","businessWatch","modelAnalysis","view/growthGraph","view/businessLayout"]
@@ -57,6 +59,132 @@ const report={scope:{group:"product",include:[],exclude:[],extended:[]},business
 const base=revision(1,false);
 const graph=()=>new BusinessBaseline(base,report);
 const additions=r=>graph().compare(r).state.additions??[];
+
+function withinPrice(id=2){
+  const r=revision(id,false);
+  r.files[product]=orders.replace("    return 5","    if bulk:\n        return request_quote()\n    return 5");
+  const [_,price,reply]=r.indexes.python.structure.files[0].symbols;
+  price.source.endLine+=2;reply.source.line+=2;reply.source.endLine+=2;
+  return r;
+}
+const proposal={title:"大单单独报价",what:"大单转入询价",risk:"可能改为等待报价",added:true,
+  patch:{anchor:"overview/price/fee",when:"遇到大单",steps:[
+    {title:"检查订单规模",detail:"区分大单和普通订单",line:1},
+    {title:"请求报价",detail:"转入人工报价流程",line:2}
+  ],impacts:[{id:"overview/reply",reason:"可能返回询价状态"},{id:"overview/submit",reason:"逆向猜测"}]}};
+
+test("an AI branch inside an existing function uses the original map, its child layer and current source offsets",async t=>{
+  const r=withinPrice(),requests=[];
+  const api=createServer(async(req,res)=>{
+    const chunks=[];for await(const b of req)chunks.push(b);
+    const questions=JSON.parse(JSON.parse(Buffer.concat(chunks).toString()).messages.at(-1).content);
+    requests.push(questions);
+    const items=questions.map(q=>({id:q.id,...proposal}));
+    res.writeHead(200,{"Content-Type":"application/json"});
+    res.end(JSON.stringify({choices:[{message:{role:"assistant",content:JSON.stringify({items})},finish_reason:"stop"}]}));
+  });
+  api.listen(0,"127.0.0.1");await once(api,"listening");
+  t.after(()=>{api.closeAllConnections();api.close()});
+  const profile={model:"test",key:"",endpoint:"http://127.0.0.1:"+api.address().port+"/v1"};
+  const watch=new BusinessWatch(()=>{},1);
+  watch.adopt(base,report);
+  watch.sync(r,graph().selection,profile);
+  for(let n=0;n<300&&watch.state.status!=="done";n++)await new Promise(resolve=>setTimeout(resolve,12));
+  assert.equal(requests.length,1);
+  const [q]=requests[0];
+  assert.ok(q.graph.anchors.some(a=>a.id==="overview/price/fee"));
+  assert.deepEqual(q.graph.downstream.map(t=>t.id),["overview/reply"]);
+  assert.deepEqual(q.after,["    if bulk:","        return request_quote()"]);
+  const [branch]=watch.state.additions;
+  assert.equal(branch.title,proposal.title);
+  assert.deepEqual(branch.branch.impacts.map(p=>p.id),["overview/reply"]);
+  assert.equal(watch.state.impact.mode,"local");
+  assert.deepEqual(branch.steps.map(s=>s.refs[0].line),[4,5]);
+  const atlas=businessAtlas(report,1,false),original=JSON.stringify(atlas);
+  const view=withAddition(atlas,branch);
+  assert.equal(JSON.stringify(atlas),original);
+  assert.equal(view.layers.project.nodes.length,4);
+  assert.equal(view.layers["project/1"].nodes.at(-1).id,branch.id);
+  assert.deepEqual(view.layers.project.edges.filter(e=>e.integration).map(e=>[e.from,e.to,e.integration]),
+    [[1,3,"branch"],[3,2,"impact"]]);
+  assert.deepEqual(view.layers["project/3"].nodes.map(n=>n.evidence[0].revision),[2,2]);
+  const saved=watch.save(r);
+  const restored=new BusinessWatch(()=>{},1);
+  restored.adopt(base,report,saved.notes);
+  restored.sync(r,graph().selection);
+  assert.equal(restored.state.additions[0].id,branch.id);
+  const moved=withinPrice(3);
+  restored.sync(moved,graph().selection);
+  assert.equal(restored.state.additions[0].entry.revision,3);
+  const undo=revision(4,false);
+  restored.sync(undo,graph().selection);
+  assert.equal(restored.state.additions.length,0);
+  assert.equal(restored.state.items.length,0);
+});
+
+test("untrusted cached patches cannot attach to unrelated steps or cite lines outside the edit",()=>{
+  const r=withinPrice(),[q]=graph().compare(r).questions;
+  for(const patch of [{anchor:"overview/reply"},{when:""},{steps:[]},{steps:[{...proposal.patch.steps[0],line:9}]},
+    {steps:[{...proposal.patch.steps[0],line:0}]},{steps:[{...proposal.patch.steps[0],line:1.5}]},
+    {steps:[{...proposal.patch.steps[0],detail:"api_key = value"}]}]){
+    const watch=new BusinessWatch(()=>{},1);
+    watch.adopt(base,report,[{hash:q.hash,explanation:{...proposal,patch:{...proposal.patch,...patch}}}]);
+    watch.sync(r,graph().selection);
+    assert.equal(watch.state.additions.length,0);
+    assert.ok(watch.state.items[0].explanation);
+  }
+});
+
+test("an unused new helper cannot borrow its neighbour's graph identity",()=>{
+  const r=revision(2,false);
+  r.files[product]+="\ndef helper():\n    return 2\n";
+  r.indexes.python.structure.files[0].symbols.push({name:"helper",kind:"function",source:at(product,8,2,9)});
+  const [q]=graph().compare(r).questions;
+  assert.equal(q.graph,undefined);
+  assert.equal(JSON.parse(q.input).graph,undefined);
+});
+
+test("only a resolved call from the old business connects a new helper in the same file",()=>{
+  const r=revision(2,false),index=r.indexes.python.structure;
+  r.files[product]=orders.replace("return 5","return helper()")+"\ndef helper():\n    return 2\n";
+  index.files[0].symbols.push({name:"helper",kind:"function",source:at(product,8,2,9)});
+  const call={kind:"call",label:"call",source:at(product,4,2),target:at(product,8,2)};
+  index.links.push(call);
+  function helper(){
+    return graph().compare(r).questions.find(q=>JSON.parse(q.input).after.includes("def helper():"));
+  }
+  const hit=helper().graph.anchors.find(a=>a.id===proposal.patch.anchor);
+  assert.deepEqual(hit.call,call.source);
+  assert.equal(hit.ref.revision,1);
+  const note={...proposal,patch:{...proposal.patch,steps:[{...proposal.patch.steps[0],line:3}]}};
+  const watch=new BusinessWatch(()=>{},1);
+  watch.adopt(base,report,[{hash:helper().hash,explanation:note}]);
+  watch.sync(r,graph().selection);
+  assert.equal(watch.state.additions[0].entry.line,9);
+  call.flow={uncertain:true};
+  assert.equal(helper().graph,undefined);
+  call.unresolved=true;
+  delete call.flow;
+  assert.equal(helper().graph,undefined);
+});
+
+test("a small shared change stays local with a validated branch but cannot hide an entry change",()=>{
+  const original=revision(1,false),r=withinPrice();
+  const connect=(s,line)=>s.indexes.python.structure.links.push({kind:"call",label:"call",
+    source:at(product,line,s.id),target:at(product,3,s.id)});
+  connect(original,6);connect(r,8);
+  const baseline=new BusinessBaseline(original,report),comparison=baseline.compare(r);
+  assert.equal(comparison.state.impact.mode,"overview");
+  assert.equal(comparison.state.impact.patchable,true);
+  const watch=new BusinessWatch(()=>{},1);
+  watch.adopt(original,report,[{hash:comparison.questions[0].hash,explanation:proposal}]);
+  watch.sync(r,baseline.selection);
+  assert.equal(watch.state.impact.mode,"local");
+  const changed=withinPrice(3);connect(changed,8);
+  changed.indexes.python.structure.entries.push({kind:"script",title:"direct",source:at(product,7,3)});
+  watch.sync(changed,baseline.selection);
+  assert.equal(watch.state.impact.mode,"overview");
+});
 
 test("an independently launched evaluation adds a branch, keeps original paths, and has a conditional bypass",()=>{
   const {state,questions}=graph().compare(revision(2));

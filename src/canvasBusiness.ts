@@ -283,7 +283,7 @@ export class CanvasBusiness{
     }
     if(!this.profile||this.request)return;
     const changes=this.watch.state;
-    const ruleChanged=changes?.items.some(item=>item.direct.length&&!item.localReason);
+    const ruleChanged=!changes?.impact?.patchable&&changes?.items.some(item=>item.direct.length&&!item.localReason);
     if(!explicit&&this.initial&&(this.state.imported||followed||changes?.impact?.mode==="wait"||
        (!ruleChanged&&changes?.impact?.mode!=="overview"&&
          (this.shown===this.initial.revision||!changes?.items.length)))){

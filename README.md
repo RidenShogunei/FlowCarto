@@ -1,6 +1,6 @@
 # FlowCarto · 业务逻辑地图
 
-**开源内测版 · 主分支 2.7.0**　[下载已发布的 2.6.1 内测包](https://github.com/RidenShogunei/FlowCarto/releases/tag/v2.6.1-beta.1) · [反馈问题](https://github.com/RidenShogunei/FlowCarto/issues/new/choose) · [使用指南](docs/guide.md) · [MIT](LICENSE)
+**开源内测版 · 主分支 2.8.0**　[下载已发布的 2.6.1 内测包](https://github.com/RidenShogunei/FlowCarto/releases/tag/v2.6.1-beta.1) · [反馈问题](https://github.com/RidenShogunei/FlowCarto/issues/new/choose) · [使用指南](docs/guide.md) · [MIT](LICENSE)
 
 ![FlowCarto · 这次改动，影响哪条业务规则？](media/cover.jpg)
 
@@ -12,7 +12,7 @@ FlowCarto 把项目的业务流程画在编辑器里。选中「计算运费」�
 
 ## 安装
 
-主分支 2.7.0 在原图上显示规则变化和需复测的业务。按下方构建说明运行 `npm run package:beta`，可得到 `business-logic-workbench-2.7.0.vsix` 和 `flowcarto-codex-2.7.0.zip`。下表提供已发布的内测包。
+主分支 2.8.0 支持由 AI 在原图上补充新业务分支，包括原文件里新增的逻辑。按下方构建说明运行 `npm run package:beta`，可得到 `business-logic-workbench-2.8.0.vsix` 和 `flowcarto-codex-2.8.0.zip`。下表提供已发布的内测包。
 
 | 使用环境 | 下载 | 安装方式 |
 | --- | --- | --- |
@@ -37,7 +37,9 @@ FlowCarto 把项目的业务流程画在编辑器里。选中「计算运费」�
 
 ## 在业务图上审查改动
 
-要看这条规则如何影响流程，先在修改前生成业务图。用「配置模型或 CLI」选择 OpenAI 兼容 API、Codex CLI、Claude Code、GitHub Copilot CLI 或 OpenCode。测试连接并保存，确认范围后点击「开始分析」。等全局业务图生成后再修改门槛。需要后续自动更新时勾选「智能更新业务图」，需要模型解读局部变化时另行勾选「AI 解读改动」。
+要看这条规则如何影响流程，先在修改前生成业务图。用「配置模型或 CLI」选择 OpenAI 兼容 API、Codex CLI、Claude Code、GitHub Copilot CLI 或 OpenCode。测试连接并保存，确认范围后点击「开始分析」。等全局业务图生成后再修改门槛。需要后续自动更新时勾选「智能更新业务图」，需要模型解读局部变化时另行勾选「AI 解读改动并更新原图」。
+
+试着在已有计价函数内增加大额采购审批。保存后，模型可以把新增的审批条件和处理步骤挂到原业务上。点击新卡片查看步骤，选择「接入与影响」核对原路径、可能受影响的扣款环节和源码。撤销修改后，相应分支也会撤下。
 
 | 想查什么 | 在工作台里怎么找 |
 | --- | --- |

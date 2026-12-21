@@ -2,7 +2,7 @@
   "name": "business-logic-workbench",
   "displayName": "FlowCarto · 业务逻辑地图",
   "description": "【内测】把 Python、JavaScript 和 TypeScript 项目画成业务流程图。保存代码后，查看可能受影响的步骤，点击规则跳到对应源码。",
-  "version": "2.7.0",
+  "version": "2.8.0",
   "publisher": "logic-workbench",
   "repository": {
     "type": "git",

@@ -177,7 +177,7 @@ export function LogicPlot({layer,selected,onNode,onWire,hasChange,affected,chang
                 onFocus={e=>{if(e.currentTarget.matches(":focus-visible"))setHover(p.id);}} onBlur={()=>setHover(undefined)}
                 onClick={()=>onNode(p.id)}>
                 <span className="pl-node-cap"><Icon name={icon} size={machine?19:14}/>
-                  {n.addition==="module"?"新增逻辑":n.addition==="local"?"本地模块":n.addition==="optional"?"可选步骤 "+two(p.id):
+                  {n.addition==="branch"?"AI 新增分支":n.addition==="module"?"新增逻辑":n.addition==="local"?"本地模块":n.addition==="optional"?"可选步骤 "+two(p.id):
                     n.addition&&n.part==="file"&&n.projectRole!=="entry"?(n.title.endsWith("__init__.py")?"包定义":"文件 "+two(p.id)):machine?"M-"+two(p.id):label+" "+two(p.id)}
                   <Icon name={n.returnTo!==undefined?"return":n.terminal?"code":"expand"} size={14}/></span>
                 <strong>{n.title}</strong>

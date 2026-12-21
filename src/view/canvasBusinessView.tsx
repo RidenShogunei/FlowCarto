@@ -14,6 +14,8 @@ const touches=(r:SourceRef,s?:SourceRef)=>s&&r.file===s.file&&r.line<=s.endLine&
 const belongs=(id:string,key?:string)=>!!key&&(id===key||id.startsWith(key+"/"));
 function relation(node:LogicAction,item:BusinessChange,base:boolean){
   if(base){
+    const patch=item.explanation?.patch;
+    if(patch&&(belongs(patch.anchor,node.id)||patch.impacts.some(i=>i.id===node.id)))return "可能影响";
     if(item.direct.some(t=>belongs(t.id,node.id)))return "修改";
     if(item.possible.some(t=>belongs(t.id,node.id))||item.explanation?.parent===node.id)return "可能影响";
   }

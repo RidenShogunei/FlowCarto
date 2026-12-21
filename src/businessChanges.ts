@@ -1,3 +1,4 @@
+import { PatchContext, graphInput, type PatchPlan, type PatchScope } from "./businessPatch";
 import { fileFacts, type BusinessFact } from "./businessFacts";
 import { assessPath } from "./ruleChanges";
 import type { RuleChange, StructureLink } from "./architecture";
@@ -27,7 +28,7 @@ export type BusinessChange={
   before?:SourceRef;after?:SourceRef;
   oldText:string;newText:string;clipped:boolean;
   direct:ChangeTarget[];possible:ChangeTarget[];
-  explanation?:{what:string;risk:string;title?:string;parent?:string;parentTitle?:string;added?:boolean};
+  explanation?:{what:string;risk:string;title?:string;parent?:string;parentTitle?:string;added?:boolean;patch?:PatchPlan};
 };
 export type BusinessChanges={
   impact?:Impact;
@@ -40,7 +41,7 @@ export type BusinessChanges={
   progress?:{done:number;total:number;active:string[];failed:string[];since?:number;timeout?:boolean};
   status?:"waiting"|"reading"|"done"|"failed";
 };
-export type LocalQuestion={key:string;input:string;hash:string};
+export type LocalQuestion={key:string;input:string;hash:string;graph?:PatchScope};
 type NodeEntry={id:string;node:BusinessNode};
 type Index=ReturnType<typeof collectStructures>;
 
@@ -266,6 +267,7 @@ export class BusinessBaseline{
     const {member,auxiliary}=currentScope;
     const rules=this.nodes.map(n=>({id:n.id,title:n.node.title,evidence:n.node.evidence}));
     const delta=new StructureDelta(this.revision,base,current,previousScope.member,member,rules);
+    const patches=new PatchContext(this.revision,current,this.index,delta.after,this.report);
     const missing=current.inventory?.unavailable??[];
     const hints=new Map<string,{field?:Metadata;symbol?:string}>();
     let files=0;
@@ -371,10 +373,12 @@ export class BusinessBaseline{
           !item.direct.length?this.nodes.filter(e=>e.id.split("/").length===2&&!restrictedLine(e.node.title)).slice(0,12)
             .map(e=>({id:e.id,title:e.node.title,why:"仅供选择上级，未发现引用"})):[];
         const constants=large?[]:numericContext(oldLines,oldText+" "+newText);
+        const graph=!large&&!missing.length&&!current.inventory?.byteLimitReached?patches.forChange(item,updated):undefined;
         const input=JSON.stringify({file,before:left,after:right,outline:item.outline,context,
+          graph:graph&&graphInput(graph),
           ...(constants.length?{previousDeclarations:constants}:{}),
           direct:item.direct.slice(0,5).map(t=>t.title),candidates});
-        questions.push({key,input,hash:digest(input)});
+        questions.push({key,input,hash:digest(input),graph});
       }
     }
     assignTopics(items,hints);
@@ -389,7 +393,7 @@ export class BusinessBaseline{
     if(base===this.revision&&current.indexes){
       state.additions=businessAdditions(base,current,delta.before,delta.after,rules,member,auxiliary);
       state.impact=businessImpact(base,current,this.report,delta,impactScope(previousScope),impactScope(currentScope),
-        state,file=>this.ranges(base,file,current.files[file]??""));
+        state,file=>this.ranges(base,file,current.files[file]??""),questions);
     }
     return {state,questions};
   }

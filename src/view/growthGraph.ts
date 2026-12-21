@@ -35,9 +35,22 @@ export function withAddition(atlas:LogicAtlas,addition?:BusinessAddition):LogicA
     }
   }
   const module=addition.module;
+  const plan=addition.branch;
+  if(plan){
+    const from=base.nodes.findIndex(n=>n.id===plan.anchor.root);
+    if(from<0)return atlas;
+    wires.push({from,to:position,kind:"condition",label:"新增分支",when:plan.when,integration:"branch",
+      evidence:[plan.anchor.ref,...(plan.anchor.call?[plan.anchor.call]:[]),entry]});
+    for(const impact of plan.impacts){
+      const to=base.nodes.findIndex(n=>n.id===impact.id);
+      if(to<0||to===from)continue;
+      wires.push({from:position,to,kind:"condition",label:"可能影响",when:impact.reason,
+        integration:"impact",evidence:[entry,impact.ref]});
+    }
+  }
   if(!wires.length&&!module)return atlas;
   const common={role:"",input:"",output:""};
-  const branch:LogicAction={...common,id,title,rule:addition.reading?.what??summary,evidence:[entry],addition:module?.localOnly?"local":"module",
+  const branch:LogicAction={...common,id,title,rule:addition.reading?.what??summary,evidence:[entry],addition:plan?"branch":module?.localOnly?"local":"module",
     projectRole:addition.independent?"entry":"responsibility"};
   const project:LogicLayer={...base,nodes:[...base.nodes,branch],edges:[...base.edges,...wires]};
   const nodes=steps.map((s,i):LogicAction=>({...common,id:id+"/"+(module?s.refs[0].file:i),title:s.title,rule:s.detail,
@@ -70,7 +83,21 @@ export function withAddition(atlas:LogicAtlas,addition?:BusinessAddition):LogicA
     if(optional&&i+1<nodes.length)connect(i-1,i+1,"跳过",true);
   }
   const path=pathFor("project",position);
-  return {...atlas,layers:{...atlas.layers,project,[path]:{nodes,edges,title,business:true}},
+  const layers:LogicAtlas["layers"]={...atlas.layers,project,[path]:{nodes,edges,title,business:true}};
+  // Keep the global projection and the originating step navigable without
+  // moving old nodes or replacing an existing branch with an AI prediction.
+  if(plan&&plan.anchor.id!==plan.anchor.root){
+    for(const [key,layer] of Object.entries(atlas.layers)){
+      if(!key.startsWith("project/"))continue;
+      const from=layer.nodes.findIndex(n=>n.id===plan.anchor.id);
+      if(from<0)continue;
+      const link={...wires[0],from,to:layer.nodes.length};
+      layers[key]={...layer,nodes:[...layer.nodes,branch],edges:[...layer.edges,link]};
+      layers[pathFor(key,layer.nodes.length)]=layers[path];
+      break;
+    }
+  }
+  return {...atlas,layers,
     routes:[...atlas.routes??[],{id,path,title,category:"core"}]};
 }
 

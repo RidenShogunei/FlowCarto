@@ -79,7 +79,7 @@ export function ProjectLogic({data,model,live,send,configure}:Props){
   const atlas=useMemo(()=>{
     if(localOnly&&choices)return moduleAtlas(choices,data.revision);
     if(!reportAtlas||!choices||hidden)return reportAtlas;
-    return choices.reduce((view,item)=>item.module||item===flow?withAddition(view,item):view,reportAtlas);
+    return choices.reduce((view,item)=>item.module||item.branch||item===flow?withAddition(view,item):view,reportAtlas);
   },[reportAtlas,hidden,localOnly,choices,data.revision,flow]);
   const [route,selectRoute]=useState<string>();
   const [diagram,showDiagram]=useState(true);
@@ -128,7 +128,8 @@ export function ProjectLogic({data,model,live,send,configure}:Props){
   const displayedChange=tracking?.items.find(item=>item.key===changeKey);
   const selectedTopic=displayedChange&&topics.find(t=>t.key===displayedChange.topic);
   const filtered=selectedTopic?.key===isolated?selectedTopic:undefined;
-  const flags=useMemo(()=>changeFlags(filtered?[filtered]:topics,!!filtered&&impact,filter==="recent"),[filtered,topics,impact,filter]);
+  const flags=useMemo(()=>changeFlags(filtered?[filtered]:topics,!!filtered&&impact,filter==="recent",
+    !hidden),[filtered,topics,impact,filter,hidden]);
   useEffect(()=>{
     if(changeKey&&!selectedTopic){focusChange(undefined);showImpact(false);pick(undefined);}
   },[filter,changeKey,selectedTopic]);
@@ -172,10 +173,11 @@ export function ProjectLogic({data,model,live,send,configure}:Props){
   const node=(!requested?layer?.nodes.find(n=>nameKey(n)===picked):undefined)??(inspect?parent:undefined);
   const edge=layer?.edges.find(item=>wireKey(layer,item)===wire);
   const inside=!!flow&&parent?.id===flow.id;
-  const integration=edge?.integration&&projectRoot&&layer?
+  const integration=edge?.integration&&layer?
     [layer.nodes[edge.from],layer.nodes[edge.to]].find(n=>!n.addition)?.id:undefined;
-  const attached=edge&&projectRoot&&layer?[layer.nodes[edge.from],layer.nodes[edge.to]].find(n=>n.addition)?.id:undefined;
-  const proofFlow=attached?choices?.find(c=>c.id===attached):flow;
+  const attached=edge&&layer?[layer.nodes[edge.from],layer.nodes[edge.to]].find(n=>n.addition)?.id:undefined;
+  const proofId=attached??(node?.addition==="branch"?node.id:undefined);
+  const proofFlow=proofId?choices?.find(c=>c.id===proofId):flow;
   const growthProof=!!flow&&(!!integration||!!node?.addition);
   const growthBar=!!flow&&(!!flow.module||!feed&&!displayedChange)&&(projectRoot||inside);
   useEffect(()=>{
@@ -242,7 +244,9 @@ export function ProjectLogic({data,model,live,send,configure}:Props){
   }
 
   function locate(topic:Topic,action:"locate"|"impact",id=topic.anchor?.id,item=topic.items[0]){
-    const addition=choices?.find(a=>a.file===item.file||a.module?.files.some(r=>r.file===item.file));
+    const addition=choices?.find(a=>a.branch?a.branch.key===item.key:
+      a.file===item.file||a.module?.files.some(r=>r.file===item.file));
+    if(addition?.branch){openAddition(addition.id,action==="impact"?"evidence":"diagram");return;}
     if(addition?.module&&action==="locate"){openAddition(addition.id,"diagram",item.file);return;}
     if(addition&&action==="locate"){openAddition(addition.id,"evidence");return;}
     const parts=id?.split("/")??[];
@@ -289,7 +293,7 @@ export function ProjectLogic({data,model,live,send,configure}:Props){
     const selected=(sibling?.layer??layer).nodes[index];
     const ancestors=sibling?crumbs.slice(0,-1):crumbs;
     const id=nameKey(selected),child=pathFor(sibling?.path??path,index);
-    if(selected.addition==="module"||selected.addition==="local"){openAddition(id,"diagram");return;}
+    if(selected.addition==="branch"||selected.addition==="module"||selected.addition==="local"){openAddition(id,"diagram");return;}
     const match=flag(selected);
     const drilling=!!atlas.layers[child];
     // A click on a container navigates. Only an explicit locate/impact
@@ -388,8 +392,8 @@ export function ProjectLogic({data,model,live,send,configure}:Props){
       </>}
       {live&&automatic&&<label className="pl-follow" title="仅在受信任的项目中，首次建图或大范围变化时自动发送所选范围内的源码证据给当前模型，可能产生费用。关闭后仍在本地跟踪保存。">
         <input type="checkbox" checked={automatic.enabled&&!automatic.paused} onChange={e=>updateAuto(e.target.checked)}/>智能更新业务图{automatic.paused&&"（暂缓）"}</label>}
-      {model?.model&&live&&<label className="pl-follow" title="本地标注始终开启。勾选后只发送范围内的局部差异和相关业务名称给配置的模型。"><input type="checkbox" checked={!!model.following} disabled={!atlas?.business||!tracking}
-        onChange={event=>send({type:"modelFollow",target:model.target,revision:data.revision,enable:event.currentTarget.checked,projectOverview:true})}/>AI 解读改动</label>}
+      {model?.model&&live&&<label className="pl-follow" title="本地标注始终开启。勾选后将范围内的局部差异、邻近源码和相关业务关系发送给模型，直接在原图显示新增分支和可能影响。"><input type="checkbox" checked={!!model.following} disabled={!atlas?.business||!tracking}
+        onChange={event=>send({type:"modelFollow",target:model.target,revision:data.revision,enable:event.currentTarget.checked,projectOverview:true})}/>AI 解读改动并更新原图</label>}
     </div></div>
     {live&&automatic&&<div className="pl-auto" role="status">
       {!automatic.enabled&&!busy&&!atlas&&!currentDraft?<span>自动更新已关闭。确认范围后点「开始分析」，所选源码片段将发送给模型，可能产生费用。</span>:

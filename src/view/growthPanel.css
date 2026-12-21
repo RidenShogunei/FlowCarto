@@ -21,14 +21,16 @@
 .bg-actions button,.bg-proof button {background:transparent;cursor:pointer;border:0;font:inherit;color:var(--accent);padding:2px}
 .bg-actions button:hover,.bg-proof button:hover{text-decoration:underline}
 .bg-actions button:last-child:not(:only-child) {color:var(--muted)}
-.pl-plot .pl-block[data-addition=module] {
+.pl-plot .pl-block[data-addition=branch],.pl-plot .pl-block[data-addition=module] {
   background:var(--changed-wire);box-shadow:0 0 16px color-mix(in srgb,var(--changed-wire) 14%,transparent)
 }
-.pl-block[data-addition=module] .pl-action{background:linear-gradient(115deg,color-mix(in srgb,var(--changed-wire) 14%,var(--surface)),var(--surface))}
-.pl-block[data-addition=module] .pl-node-cap,.pl-block[data-addition=optional] .pl-node-cap {color:var(--changed-wire)}
+.pl-block[data-addition=branch] .pl-action,.pl-block[data-addition=module] .pl-action{background:linear-gradient(115deg,color-mix(in srgb,var(--changed-wire) 14%,var(--surface)),var(--surface))}
+.pl-block[data-addition=branch] .pl-node-cap,.pl-block[data-addition=module] .pl-node-cap,.pl-block[data-addition=optional] .pl-node-cap {color:var(--changed-wire)}
 .pl-lines [data-integration] .pl-wire {stroke:var(--changed-wire);stroke-dasharray:6 4;stroke-width:2;opacity:.95}
 .pl-lines [data-integration=shared] .pl-wire{stroke-dasharray:2 5;stroke-linecap:round}
 .pl-label[data-integration]{color:var(--changed-wire);border-color:color-mix(in srgb,var(--changed-wire) 36%,var(--rule))}
+.pl-lines [data-integration=impact] .pl-wire{stroke:var(--lc-risk,#e7bd78);stroke-dasharray:3 5}
+.pl-label[data-integration=impact]{color:var(--lc-risk,#e7bd78);border-color:currentColor}
 .bg-proof .pl-aside-top span,.bg-evidence li span{color:var(--muted);font-size:11px}
 .bg-proof .pl-aside-top strong{margin-right:auto}
 .bg-evidence{display:grid;grid-template-columns:minmax(180px,.86fr) 1.25fr;gap:18px;font-size:12px;line-height:1.6;overflow-wrap:anywhere}

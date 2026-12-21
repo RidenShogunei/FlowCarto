@@ -1,12 +1,12 @@
 import { digest } from "./businessEvidence";
-import type { BusinessChanges } from "./businessChanges";
+import type { BusinessChanges, LocalQuestion } from "./businessChanges";
 import { codeFile, type StructureDelta } from "./changeStructure";
 import type { ChangedRange, ModelReport, SourceRef } from "./model";
 import { owner } from "./programSlices";
 import type { Revision } from "./session";
 
 type Index=StructureDelta["before"];
-export type Impact={mode:"local"|"overview"|"wait";reason:string};
+export type Impact={mode:"local"|"overview"|"wait";reason:string;patchable?:boolean};
 const local=(reason:string):Impact=>({mode:"local",reason});
 const overview=(reason:string):Impact=>({mode:"overview",reason});
 const wait=(reason:string):Impact=>({mode:"wait",reason});
@@ -79,7 +79,7 @@ function sharedImpact(index:Index,scope:Set<string>,refs:SourceRef[],report:Mode
 /** Compare the net edits to the completed map, never to just the preceding save.
  * These are conservative refresh triggers, not a semantic equivalence proof. */
 export function businessImpact(base:Revision,current:Revision,report:ModelReport,delta:StructureDelta,
-  before:Set<string>,after:Set<string>,state:BusinessChanges,ranges:(file:string)=>ChangedRange[]):Impact {
+  before:Set<string>,after:Set<string>,state:BusinessChanges,ranges:(file:string)=>ChangedRange[],questions:LocalQuestion[]=[]):Impact {
   if(state.incomplete||state.index!=="ready")return wait("等待读取和索引完成");
   if(!after.size)return wait("等待范围内的源码");
   const old=uniqueBlobs(minus(before,after),base),added=uniqueBlobs(minus(after,before),current);
@@ -129,12 +129,20 @@ export function businessImpact(base:Revision,current:Revision,report:ModelReport
     return rows.length>0&&rows.length===ranges(file).length&&rows.every(i=>
       i.fact?.isolated&&!i.localReason&&!i.clipped&&!i.connections?.length);
   }))return local("已核对规则变化，入口和已解析调用未变，沿用原图");
+  // Only defer broad caller-count heuristics when every changed line is
+  // covered by bounded local review. Entry or topology changes still win.
+  const prompts=new Set(questions.filter(q=>q.graph).map(q=>q.key));
+  const patchable=!moves.size&&links<3&&mass<=80&&prompts.size>0&&changed.every(file=>{
+    const rows=state.items.filter(i=>i.file===file);
+    return rows.length>0&&rows.length===ranges(file).length&&rows.every(i=>
+      !i.localReason&&!i.outline&&(prompts.has(i.key)||i.fact?.isolated));
+  });
   const shared=sharedImpact(delta.before,before,locations,report);
-  if(shared>=2)return overview("改动经已解析调用影响 "+shared+" 个入口或业务职责");
+  if(shared>=2)return {...overview("改动经已解析调用影响 "+shared+" 个入口或业务职责"),patchable};
   const direct=new Set(state.items.filter(i=>files.has(i.file)).flatMap(item=>item.direct.map(t=>t.id.split("/")[1])));
   const roots=report.business!.tasks.overview.layer!.nodes;
   if(direct.size>=2&&direct.size>=roots.length*0.4)
-    return overview("改动覆盖 "+direct.size+"/"+roots.length+" 个顶层业务节点的依据");
+    return {...overview("改动覆盖 "+direct.size+"/"+roots.length+" 个顶层业务节点的依据"),patchable};
   if(links>=3&&links>=Math.max(a.calls.size,b.calls.size)*0.3)
     return overview("已解析调用关系增减 "+links+" 处");
   // Catch a rewrite or a large independent module even without an entry or
@@ -144,7 +152,7 @@ export function businessImpact(base:Revision,current:Revision,report:ModelReport
     if(mass>=Math.max(total(after,current),total(before,base))*0.35)
       return overview("改动涉及约 "+mass+" 行实现，达到范围内源码的 35%");
   }
-  return local("沿用原图，核对局部差异和调用");
+  return {...local("沿用原图，核对局部差异和调用"),patchable};
 }
 
 export function impactScope(scope:{member:Set<string>;auxiliary:Map<string,string[]>}){

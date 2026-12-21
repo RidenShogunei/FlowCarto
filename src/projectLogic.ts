@@ -9,7 +9,7 @@ export interface LogicAction {
   evidence:SourceRef[];
   id?:string;
   changes?:string[];
-  addition?:"module"|"local"|"step"|"optional";
+  addition?:"module"|"local"|"step"|"optional"|"branch";
   affected?:boolean;
   explained?:boolean;
   projectRole?:ProjectLogicRole;
@@ -25,7 +25,7 @@ export interface LogicAction {
   target?:SourceRef;
 }
 export interface LogicWire {
-  integration?:"uses"|"invoked"|"shared"|"optional";
+  integration?:"uses"|"invoked"|"shared"|"optional"|"branch"|"impact";
   from:number; to:number; kind:LogicKind; label:string; when:string; evidence:SourceRef[];
 }
 export interface LogicLayer {

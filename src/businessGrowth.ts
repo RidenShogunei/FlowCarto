@@ -1,3 +1,4 @@
+import type { BranchEvidence } from "./businessPatch";
 import type { SourceRef } from "./model";
 import { lineRanges, type Revision } from "./session";
 import { owner, type collectStructures } from "./programSlices";
@@ -19,6 +20,7 @@ export type BusinessAddition = {
   evaluation:boolean; independent:boolean; steps:FlowStep[]; links:Integration[];
   pending?:boolean;
   module?:SourceModule;
+  branch?:BranchEvidence;
   reading?:{what:string;risk:string;title?:string};
 };
 

@@ -10,16 +10,19 @@ export function GrowthBar({flow,choices,choose,open,details,inside,hide,hidden,l
   flow:BusinessAddition;choices:BusinessAddition[];choose:(id:string)=>void;open:()=>void;
   details:()=>void;inside:boolean;hide:()=>void;hidden:boolean;localOnly?:boolean}){
   const count=new Set(flow.links.map(l=>l.root)).size;
+  const branch=flow.branch;
   return <div className="bg-strip" data-hidden={hidden}>
-    <span className="bg-sign">{flow.pending?"核对中":flow.module?flow.module.localOnly?"本地模块":"新增模块":inside?"接入关系":"新增逻辑"}</span>
+    <span className="bg-sign">{flow.pending?"核对中":branch?"AI 新增分支":flow.module?flow.module.localOnly?"本地模块":"新增模块":inside?"接入关系":"新增逻辑"}</span>
     {choices.length>1?<select aria-label="选择新增逻辑" value={flow.id} onChange={e=>choose(e.target.value)}>
       {choices.map(c=><option key={c.id} value={c.id}>{c.title} · {c.module?.directory||c.file.split("/").at(-1)}</option>)}
     </select>:<strong title={flow.file}>{flow.title}</strong>}
-    {flow.module?<span>{flow.summary}{count?" · 关联 "+count+" 项原有逻辑":!flow.module.localOnly?" · 未确认与原图的调用":""}</span>:
+    {branch?<span>接入「{branch.anchor.business}」 · {branch.when} · {branch.impacts.length?
+      "可能影响 "+branch.impacts.map(i=>i.title).join("、"):"下游影响待核对"}</span>:
+      flow.module?<span>{flow.summary}{count?" · 关联 "+count+" 项原有逻辑":!flow.module.localOnly?" · 未确认与原图的调用":""}</span>:
       <span>{flow.independent?"独立入口":"新增模块"} · 关联 {count} 项原有逻辑{flow.steps.some(s=>s.optional&&s.title.includes("回放"))?" · 可选回放":""}</span>}
     <div className="bg-actions">
       {!inside&&!hidden&&<button type="button" onClick={open}>{flow.module?"展开模块":"展开 "+flow.steps.length+" 步"}</button>}
-      {!hidden&&<button type="button" onClick={details}>{flow.module?"查看依据":"查看接入"}</button>}
+      {!hidden&&<button type="button" onClick={details}>{branch?"接入与影响":flow.module?"查看依据":"查看接入"}</button>}
       {!inside&&!localOnly&&<button type="button" onClick={hide}>{hidden?"显示新增":"只看原图"}</button>}
     </div>
   </div>;
@@ -49,6 +52,36 @@ function Evidence({link,send,jump}:{link:Integration;send:Send;jump:(id:string)=
 export function GrowthPanel({flow,send,close,jump,step,root,base}:Props&{
   close:()=>void;jump:(id:string)=>void;step?:number;root?:string;base?:number}){
   const selected=step!==undefined?flow.steps[step]:undefined;
+  const branch=flow.branch;
+  if(branch){
+    const anchor=branch.anchor;
+    return <aside className="pl-proof bg-proof" aria-label="新增业务分支依据">
+      <div className="pl-aside-top">
+        <strong>{selected?.title??flow.title}</strong><span>AI 局部分析 · R{flow.entry.revision}</span>
+        {base!==undefined&&<button type="button" className="text-button" onClick={()=>send({type:"diff",base,
+          revision:flow.entry.revision!,file:flow.file,line:selected?.refs[0]?.line??flow.entry.line})}>源码差异 ↗</button>}
+        <button type="button" className="text-button" onClick={close}>收起</button>
+      </div>
+      <div className="bg-evidence">
+        <div>
+          <div className="bg-role"><span>接入位置</span><button onClick={()=>jump(anchor.id)}>
+            {anchor.business}{anchor.id===anchor.root?"":" › "+anchor.title} ↗</button></div>
+          <p>{branch.when}</p><p>{selected?.detail??flow.summary}</p>
+          <div className="bg-sources">原图 R{anchor.ref.revision} · {anchor.basis} <Location r={anchor.ref} send={send}/>
+            {anchor.call&&<Location r={anchor.call} send={send} label="调用点"/>}</div>
+          <div className="bg-sources">新增 R{flow.entry.revision} {(selected?.refs??[flow.entry]).map(r=>
+            <Location key={r.line} r={r} send={send}/>)}</div>
+        </div>
+        <div>
+          <strong>可能影响 · 需复核</strong>
+          {branch.impacts.length?<ul>{branch.impacts.map(i=><li key={i.id}>
+            <div><button className="bg-jump" onClick={()=>jump(i.id)}>{i.title} ↗</button><span>原路径 · {i.via}</span></div>
+            <p>{i.reason}</p><Location r={i.ref} send={send} label="原图依据"/>
+          </li>)}</ul>:<p>{flow.reading?.risk||"暂无可核实的下游路径。"}</p>}
+        </div>
+      </div>
+    </aside>;
+  }
   const links=flow.links.filter(l=>(!root||l.root===root)&&(!selected||l.step===step))
     .sort((a,b)=>Number(a.direction==="shared")-Number(b.direction==="shared"));
   const touched=flow.links.some(l=>l.direction==="invoked");
