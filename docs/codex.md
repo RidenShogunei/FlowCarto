@@ -4,11 +4,11 @@ FlowCarto 有两个独立安装包。VSIX 提供编辑器里的实时工作台�
 
 ## 从本地目录安装
 
-源码预览 3.0.1 可用 `npm run package:beta` 生成 `dist/flowcarto-codex-3.0.1.zip`。也可[下载已发布的 2.6.1 内测版 ZIP](https://github.com/RidenShogunei/FlowCarto/releases/download/v2.6.1-beta.1/flowcarto-codex-2.6.1.zip)。需要下方的插件目录结构，请选择文件名包含 codex 的附件。
+[下载 FlowCarto 3.0.1 内测版 Codex 安装包](https://github.com/RidenShogunei/FlowCarto/releases/download/v3.0.1-beta.1/flowcarto-codex-3.0.1.zip)。请解压 `flowcarto-codex-3.0.1.zip`，保留隐藏目录 `.agents`。GitHub 自动生成的 Source code 压缩包仅包含源码。
 
 需要支持 `codex plugin` 的 Codex、Node.js 22+ 和 Git。分析 Python 时还需要 Python 3.11+，Windows 使用 `python`，其他系统使用 `python3`。请在能读取本地项目的 Codex 会话中使用。
 
-如果拿到的是插件 ZIP，先完整解压并保留隐藏目录 `.agents`。进入同时含有 `.agents` 和 `plugins` 的目录，运行以下命令。
+进入解压后同时含有 `.agents` 和 `plugins` 的目录，运行以下命令。如果已安装旧版且解压目录发生变化，先运行 `codex plugin marketplace remove flowcarto-local` 取消旧目录的注册，再添加新目录。
 
 ```sh
 codex plugin marketplace add .
