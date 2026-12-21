@@ -253,7 +253,15 @@ export class AgentRun {
       samePathScope({ ...former, grant: former.extended }, { ...scope, grant: scope.extended })
         ? previous?.business
         : undefined;
-    this.business = new BusinessRun(this.revision, this.sources.scopeFiles, this.generationId, scope, reuse);
+    this.business = new BusinessRun(
+      this.revision,
+      this.sources.scopeFiles,
+      this.generationId,
+      scope,
+      reuse,
+      undefined,
+      this.guidance(),
+    );
   }
   private generationId: string = randomUUID();
   private readonly scenes = new Map<string, DraftScene>();
@@ -275,6 +283,7 @@ export class AgentRun {
     private readonly focus?: SourceRef,
     paths?: AnalysisPathScope,
     onScopeRequest?: (file: string) => void,
+    private guidance: () => string = () => "",
   ) {
     const options = {
       focus,

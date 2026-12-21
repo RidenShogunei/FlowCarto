@@ -24,6 +24,8 @@ import {
 import { businessAdditions, type BusinessAddition } from "./businessGrowth";
 import { numericContext } from "./canvasRules";
 import { assignTopics, lastEdit } from "./changeTopics";
+import { dependencyProofs, type Dependency } from "./dependencyProofs";
+import { effectTarget } from "./capabilityDiscovery";
 import { businessImpact, impactScope, type Impact } from "./businessImpact";
 
 export type ChangeTarget = {
@@ -80,6 +82,8 @@ export type BusinessChange = {
   };
 };
 export type BusinessChanges = {
+  dependencies?: Dependency[];
+  moved?: Record<string, string>;
   impact?: Impact;
   base: number;
   revision: number;
@@ -375,12 +379,12 @@ export class BusinessBaseline {
         const cut = source.lastIndexOf("/"),
           path = source.slice(0, cut),
           key = source.slice(cut + 1);
-        const outgoing =
-          this.report.business!.tasks[path]?.layer?.links.filter((e) => !e.resume && e.from === key) ?? [];
+        const outgoing = this.report.business!.tasks[path]?.layer?.links.filter((e) => effectTarget(e, key)) ?? [];
         if (source !== id && outgoing.length !== 1) break;
         for (const edge of outgoing) {
-          const target = this.nodes.find((e) => e.id === path + "/" + edge.to);
-          if (target) add(possible, target, "下游分支 · " + edge.title);
+          const target = this.nodes.find((e) => e.id === path + "/" + effectTarget(edge, key));
+          if (target)
+            add(possible, target, (edge.relation ? "可能受影响的使用方 · " : "下游分支 · ") + edge.title);
         }
         source = path;
       }
@@ -471,6 +475,15 @@ export class BusinessBaseline {
           unavailable || !Object.hasOwn(this.revision.files, file) || mapping?.length === 0 || coarse
             ? { direct: [], possible: [] }
             : this.targets(file, mapped.line, mapped.length, field);
+        // File membership is useful when locating a change, but it cannot prove
+        // which rule changed or promote a guess to a direct semantic hit.
+        if (!targets.direct.length && !unavailable) {
+          const candidates = this.nodes.filter((n) => n.node.capability?.files.includes(file));
+          if (candidates.length === 1 && !targets.possible.some((t) => t.id === candidates[0].id)) {
+            const { id, node } = candidates[0];
+            targets.possible.push({ id, title: node.title, why: "所属模块，具体规则待核对", candidate: true });
+          }
+        }
         const connections = unavailable ? [] : delta.forRange(file, r);
         if (!unavailable && !field && !attachment?.external && !targets.direct.length) {
           for (const t of delta.callers(file, r)) {
@@ -655,6 +668,25 @@ export class BusinessBaseline {
           : "ready",
       incomplete: !!missing.length || !!current.inventory?.byteLimitReached,
     };
+    if (
+      this.report.business?.tasks.overview?.layer?.architecture &&
+      state.index === "ready" &&
+      !state.incomplete
+    ) {
+      state.dependencies = dependencyProofs(delta.after.links);
+      const sources = new Map<string, string[]>();
+      for (const file of member)
+        if (!this.allowed.has(file) && current.files[file]) {
+          const value = current.files[file];
+          sources.set(value, [...(sources.get(value) ?? []), file]);
+        }
+      const pairs = [...this.allowed]
+        .filter((f) => !member.has(f) && sources.get(this.revision.files[f])?.length === 1)
+        .map((f) => [f, sources.get(this.revision.files[f])![0]]);
+      const moved = new Map<string, number>();
+      for (const [, f] of pairs) moved.set(f, (moved.get(f) ?? 0) + 1);
+      state.moved = Object.fromEntries(pairs.filter(([, f]) => moved.get(f) === 1));
+    }
     if (base === this.revision && current.indexes) {
       state.additions = businessAdditions(base, current, delta.before, delta.after, rules, member, auxiliary);
       state.impact = businessImpact(
@@ -668,6 +700,13 @@ export class BusinessBaseline {
         (file) => this.ranges(base, file, current.files[file] ?? ""),
         questions,
       );
+      if (this.report.business?.tasks.overview?.layer?.architecture && state.impact.mode === "overview") {
+        state.impact = {
+          mode: "local",
+          reason: state.impact.reason + "，沿用架构并局部核对",
+          review: state.impact.reason,
+        };
+      }
     }
     return { state, questions };
   }

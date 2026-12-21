@@ -14,20 +14,28 @@ export interface LogicLayout {
   height: number;
   headings?: { title: string; x: number }[];
   rows?: number;
+  condensed?: boolean;
 }
 
-function candidate(layer: LogicLayer, space: number, code: boolean, dir: string, dense = false): LogicLayout {
+function candidate(
+  layer: LogicLayer,
+  space: number,
+  code: boolean,
+  dir: string,
+  dense = false,
+  close = false,
+): LogicLayout {
   const g = new Graph({ multigraph: true });
   const w = dense ? 166 : space < 480 ? 164 : 186,
-    h = code ? 102 : 78;
+    h = close ? 84 : code ? 102 : 78;
   const connected = new Set(layer.edges.flatMap((e) => [e.from, e.to]));
   g.setGraph({
     rankdir: dir,
-    nodesep: dense ? 20 : 32,
-    ranksep: dense ? 30 : dir === "TB" ? 46 : 32,
-    edgesep: dense ? 18 : 24,
-    marginx: 12,
-    marginy: 12,
+    nodesep: close ? 14 : dense ? 20 : 32,
+    ranksep: close ? 22 : dense ? 30 : dir === "TB" ? 46 : 32,
+    edgesep: close ? 14 : dense ? 18 : 24,
+    marginx: close ? 6 : 12,
+    marginy: close ? 6 : 12,
     ranker: "network-simplex",
   });
   for (const id of connected) g.setNode(String(id), { width: w, height: h });
@@ -37,7 +45,7 @@ function candidate(layer: LogicLayer, space: number, code: boolean, dir: string,
       String(e.to),
       {
         width: dense ? 14 : Math.min(149, Math.max(62, edgeTextWidth(e.label) + 20)),
-        height: dense ? 14 : 26,
+        height: dense ? 14 : close ? 19 : 26,
         labelpos: "c",
         labeloffset: 2,
       },
@@ -79,7 +87,13 @@ function candidate(layer: LogicLayer, space: number, code: boolean, dir: string,
     });
     height += Math.ceil(lone.length / cols) * (h + gap) + 12;
   }
-  return { nodes: nodes.sort((a, b) => a.id - b.id), wires, width: Math.ceil(width), height: Math.ceil(height) };
+  return {
+    condensed: close,
+    nodes: nodes.sort((a, b) => a.id - b.id),
+    wires,
+    width: Math.ceil(width),
+    height: Math.ceil(height),
+  };
 }
 
 /** Fold a path with a common exit. Only use this when all shortcuts come
@@ -184,19 +198,32 @@ export function logicLayout(
 ): LogicLayout {
   if (layer.edges.some((e) => e.resume))
     return resumeLanes(layer, (body) => logicLayout(body, space, code, height, onFallback));
-  if (layer.business && height) {
+  if (layer.business && height && !layer.architecture) {
     const ordered = businessLayout(layer, space, height, onFallback);
     if (ordered) return ordered;
   }
-  const path = chain(layer, space, code) ?? commonExit(layer, space, code);
+  const path = !layer.architecture && (chain(layer, space, code) ?? commonExit(layer, space, code));
   if (path) return path;
   const down = candidate(layer, space, code, "TB");
-  if (!layer.edges.length) return down;
+  if (!layer.edges.length)
+    return layer.architecture && height && down.height > height
+      ? candidate(layer, space, code, "TB", false, true)
+      : down;
   const right = candidate(layer, space, code, "LR");
   if (layer.business && height) {
     const fit = (g: LogicLayout) => Math.min(space / g.width, height / g.height);
     const best = fit(right) >= fit(down) ? right : down;
-    if (fit(best) >= 0.91) return best;
+    if (fit(best) >= 0.94) return best;
+    if (layer.architecture) {
+      const choices = ["LR", "TB"].flatMap((dir) => [
+        candidate(layer, space, code, dir, false, true),
+        candidate(layer, space, code, dir, true, true),
+      ]);
+      // Keep labels whenever they fit. Dropping to junctions should buy
+      // enough room to materially improve the legibility of the cards.
+      const quality = (g: LogicLayout) => Math.min(1, fit(g)) * (g.wires.some((w) => w.w <= 14) ? 0.87 : 1);
+      return choices.reduce((a, b) => (quality(a) >= quality(b) ? a : b), best);
+    }
     // Labels need not force another row of nodes. Keep their hover, click and
     // accessible names even when they are collapsed into junction markers.
     const compact = [candidate(layer, space, code, "LR", true), candidate(layer, space, code, "TB", true)].sort(

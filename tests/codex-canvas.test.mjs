@@ -30,6 +30,7 @@ test(
     const script = join(temp, "plugins/flowcarto/skills/flowcarto/scripts/canvas.cjs");
     child = spawn(process.execPath, [script, project], {
       windowsHide: true,
+      env: { ...process.env, FLOWCARTO_DESIGN_HOME: join(temp, "definitions") },
       stdio: ["ignore", "pipe", "inherit"],
     });
     const [line] = await once(child.stdout, "data", { signal: AbortSignal.timeout(15000) });
@@ -47,6 +48,21 @@ test(
       const res = await request(file, { headers: {} });
       assert.ok(res.ok && (await res.arrayBuffer()).byteLength > 0);
     }
+    assert.equal((await request("/design", { headers: {} })).status, 403);
+    const before = await (await request("/design")).json();
+    assert.deepEqual(before.design.operations, []);
+    const save = async (guidance) =>
+      (
+        await request("/design", {
+          method: "POST",
+          headers: { ...headers, "Content-Type": "application/json" },
+          body: JSON.stringify({ revision: before.revision, design: { ...before.design, guidance } }),
+        })
+      ).json();
+    const currentDesign = await save("将审核与结算分组");
+    assert.notEqual(currentDesign.revision, before.revision);
+    assert.match((await save("stale")).error, /其他进程更新/);
+    assert.deepEqual(await (await request("/design")).json(), currentDesign);
     let serial = -1;
     async function next() {
       const result = await (await request("/updates?since=" + serial)).json();

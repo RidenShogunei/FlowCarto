@@ -1,3 +1,4 @@
+import { DesignChannel, canvasChannel } from "./designBridge";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { diffLines } from "diff";
@@ -463,4 +464,8 @@ function App() {
   );
 }
 
-createRoot(document.getElementById("root")!).render(<App />);
+createRoot(document.getElementById("root")!).render(
+  <DesignChannel.Provider value={canvasChannel(token ?? "")}>
+    <App />
+  </DesignChannel.Provider>,
+);

@@ -6,6 +6,7 @@ import { logicLayout, liveLogicLayout, projectLayout } from "./logicLayout";
 import { machineLayout } from "./machineLayout";
 import { Icon } from "./instruments";
 import { businessRoutes, isolateRoute } from "./businessRoutes";
+import { ArchitectureMap } from "./architectureMap";
 import { RouteOverview } from "./routeOverview";
 
 export type Camera = {
@@ -16,6 +17,9 @@ export type Camera = {
   slots?: Map<string, number>;
   projectSlots?: Map<string, number>;
   route?: string;
+  reviewed?: Set<string>;
+  group?: string;
+  scenario?: string;
 };
 export const nameKey = (node: LogicAction) => node.id ?? node.title;
 export const wireKey = (layer: LogicLayer, e: LogicWire) =>
@@ -99,11 +103,13 @@ function Context({ shell, select }: { shell: Housing; select: (index?: number) =
   );
 }
 
-export function LogicPlot(props: Parameters<typeof ExpandedPlot>[0]) {
+export type PlotProps = Parameters<typeof ExpandedPlot>[0];
+export function LogicPlot(props: PlotProps) {
   const { layer, camera } = props;
   const routes = props.path === "project" ? businessRoutes(layer) : [];
   const [view, setView] = useState(camera.route);
   const subCamera = useRef(new Map<string, Camera>());
+  if (props.path === "project" && layer.architecture) return <ArchitectureMap {...props} Plot={ExpandedPlot} />;
   if (!routes.length) return <ExpandedPlot {...props} />;
   const key = (i: number) => (i < 0 ? "other" : "entry/" + layer.nodes[i].title);
   const choose = (next?: string) => {
@@ -178,6 +184,9 @@ function ExpandedPlot({
   childrenAt,
   onLayout,
 }: {
+  design?: import("../designRules").Design;
+  changes?: import("../businessChanges").BusinessChanges;
+  locateFile?: (file: string, line?: number) => void;
   onLayout?: (report: LayoutReport) => void;
   camera: Camera;
   partial: boolean;
@@ -228,11 +237,11 @@ function ExpandedPlot({
         reason = "components";
         return machineLayout(graph, space, height);
       }
-      if (camera.projectSlots && (space >= 640 || !partial)) {
+      if (!layer.architecture && camera.projectSlots && (space >= 640 || !partial)) {
         reason = "fixed";
         return projectLayout(graph, space, camera.projectSlots, height, !partial);
       }
-      if (camera.slots) {
+      if (!layer.architecture && camera.slots) {
         reason = "fixed";
         return liveLogicLayout(graph, space, camera.slots);
       }
@@ -259,7 +268,7 @@ function ExpandedPlot({
   const reason = layoutReasons[report.reason];
   const hint = ["fixed", "components", "normal"].includes(report.reason) ? reason : "备用布局 · " + reason;
   const fit = Math.min(space / drawing.width, height / drawing.height);
-  const auto = Math.min(1, Math.max(layer.business ? 0.83 : 0.9, fit));
+  const auto = Math.min(1, Math.max(layer.architecture ? 0.88 : layer.business ? 0.83 : 0.9, fit));
   const minimum = Math.max(0.3, Math.min(0.8, fit));
   const scale = Math.min(1.75, Math.max(minimum, auto * zoom));
   const id = useId().replace(/[^a-zA-Z0-9]/g, "");
@@ -316,7 +325,7 @@ function ExpandedPlot({
   const highlighted = scene && layer.nodes.some((n) => n.scenes?.includes(scene)) ? scene : undefined;
   const describe = (e: LogicWire) =>
     layer.nodes[e.from].title +
-    (e.resume ? " · 用户继续 → " : e.integration === "shared" ? " · " : " → ") +
+    (e.resume ? " · 用户继续 → " : e.integration === "shared" || e.relation === "shares" ? " · " : " → ") +
     layer.nodes[e.to].title +
     " · " +
     e.label;
@@ -333,6 +342,7 @@ function ExpandedPlot({
       data-business={!!layer.business}
       data-shell={!!shell}
       data-compact={compact}
+      data-condensed={drawing.condensed || undefined}
       style={shell ? { viewTransitionName: portId(path) } : undefined}
     >
       {shell && <Context shell={shell} select={onContext} />}
@@ -363,7 +373,7 @@ function ExpandedPlot({
           <div
             className="pl-inner"
             data-rows={drawing.rows}
-            data-project={!!camera.projectSlots}
+            data-project={!layer.architecture && !!camera.projectSlots}
             data-horizontal={!!drawing.rows && !!drawing.headings}
             data-compact={!!drawing.rows && !!drawing.headings && drawing.width < 790}
             style={{ width: drawing.width, height: drawing.height, transform: "scale(" + scale + ")" }}
@@ -376,9 +386,9 @@ function ExpandedPlot({
             <svg width={drawing.width} height={drawing.height} className="pl-lines" aria-hidden="true">
               <defs>
                 <linearGradient id={id + "beam"} gradientUnits="userSpaceOnUse" x1="0" x2={drawing.width}>
-                  <stop stopColor="var(--a)" />
-                  <stop offset=".52" stopColor="var(--b)" />
-                  <stop offset="1" stopColor="var(--c)" />
+                  <stop stopColor="var(--a,var(--accent))" />
+                  <stop offset=".52" stopColor="var(--b,var(--accent))" />
+                  <stop offset="1" stopColor="var(--c,var(--accent))" />
                 </linearGradient>
                 {["normal", "active", "changed", "resume"].map((c) => (
                   <marker
@@ -414,6 +424,7 @@ function ExpandedPlot({
                     key={i}
                     data-tone={c}
                     data-kind={e.kind}
+                    data-relation={e.relation}
                     data-resume={e.resume}
                     data-integration={e.integration}
                     opacity={c === "normal" && (reviewing || focus >= 0 || wire || highlighted) ? 0.24 : 1}
@@ -441,7 +452,7 @@ function ExpandedPlot({
                       }
                       markerStart={"url(#" + id + "source)"}
                       markerEnd={
-                        e.integration === "shared"
+                        e.integration === "shared" || e.relation === "shares"
                           ? undefined
                           : "url(#" +
                             id +
@@ -467,26 +478,30 @@ function ExpandedPlot({
                   ? !neighbor && !chosen
                   : !!highlighted && !matched;
               const ref = n.evidence[0],
-                label = n.awaitingInput
-                  ? "等待输入"
-                  : n.projectRole
-                    ? roles[n.projectRole]
-                    : n.part === "flow"
-                      ? "流程"
-                      : n.part === "module"
-                        ? "组件"
-                        : n.part === "file"
-                          ? "文件"
-                          : n.part === "block"
-                            ? "代码块"
-                            : n.part === "call"
-                              ? "调用"
-                              : n.part === "symbol"
-                                ? "定义"
-                                : n.part === "statement"
-                                  ? "语句"
-                                  : "步骤";
-              const icon = n.icon ?? (n.part === "call" ? "arrow" : n.part ? "code" : "branch");
+                label =
+                  layer.architecture && n.capability
+                    ? n.role
+                    : n.awaitingInput
+                      ? "等待输入"
+                      : n.projectRole
+                        ? roles[n.projectRole]
+                        : n.part === "flow"
+                          ? "流程"
+                          : n.part === "module"
+                            ? "组件"
+                            : n.part === "file"
+                              ? "文件"
+                              : n.part === "block"
+                                ? "代码块"
+                                : n.part === "call"
+                                  ? "调用"
+                                  : n.part === "symbol"
+                                    ? "定义"
+                                    : n.part === "statement"
+                                      ? "语句"
+                                      : "步骤";
+              const icon =
+                n.icon ?? (n.capability ? "box" : n.part === "call" ? "arrow" : n.part ? "code" : "branch");
               return (
                 <div
                   className="pl-block"

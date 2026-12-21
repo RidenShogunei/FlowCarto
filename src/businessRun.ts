@@ -103,8 +103,9 @@ export class BusinessRun {
     private scope: AnalysisScopeSummary,
     previous?: BusinessState,
     private depth?: number,
+    guidance = "",
   ) {
-    this.evidence = new BusinessEvidence(revision, files, depth !== undefined);
+    this.evidence = new BusinessEvidence(revision, files, depth !== undefined, guidance);
     if (previous?.version === 1)
       for (const [id, key] of Object.entries(previous.stalled ?? {})) {
         if (previous.gaps[id]) this.previousStalls.set(key, previous.gaps[id]);
@@ -246,7 +247,7 @@ export class BusinessRun {
   }
   private previousPackets(task: Task) {
     const f = task.focus;
-    return (f ? ["2.9.0" as const] : ["2.9.0" as const, true]).map((version) => {
+    return (f ? ["2.9.0" as const] : ["2.9.1" as const, "2.9.0" as const, true]).map((version) => {
       const packet = this.evidence.packet(
         f?.node.inspect,
         f?.ancestors.flatMap((n) => n.evidence),
@@ -297,7 +298,7 @@ export class BusinessRun {
         let fingerprint = this.fingerprint(packet, task);
         const stable = task.focus ? branchKey(packet, task.focus) : undefined;
         let cached = this.previous.get(fingerprint) ?? (stable ? this.previous.get(stable) : undefined);
-        if (!cached) {
+        if (!cached && task.focus) {
           for (const prior of this.previousPackets(task)) {
             const match = this.previous.get(prior.fingerprint);
             if (!match) continue;
@@ -379,7 +380,7 @@ export class BusinessRun {
           entries.push({ title: n.title, source: n.evidence[0], scene: businessChild(root, n.id) });
     const overview = brief && {
       name: brief.name,
-      kind: "业务逻辑",
+      kind: top?.architecture ? "项目架构" : "业务逻辑",
       purpose: brief.purpose,
       audience: brief.audience,
       entries,

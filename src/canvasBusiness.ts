@@ -84,6 +84,7 @@ export class CanvasBusiness {
     private connect: () => ModelProfile,
     private delay = 220,
     private store?: (data: StoredMap) => void,
+    private guidance: () => string = () => "",
   ) {
     this.watch = new BusinessWatch(() => this.refreshNotes(), delay);
   }
@@ -342,6 +343,10 @@ export class CanvasBusiness {
     if (!initial || !rev) return false;
     const { revision: base, report } = initial;
     this.watch.sync(rev, selection, this.profile);
+    // The comparison origin can precede a user-requested upgrade. Keep the newer
+    // architecture on screen even when the old rule set matches again.
+    if (this.checkpoint?.report.business?.tasks.overview?.layer?.architecture && this.checkpoint.revision !== base)
+      return false;
     const changes = this.watch.state;
     if (!changes || changes.incomplete || changes.impact?.mode === "wait") return false;
     let edits = ruleEdits(base, rev.files, rev.id);
@@ -406,6 +411,10 @@ export class CanvasBusiness {
       this.draft = this.initial.report.business;
     }
     if (!this.profile || this.request || (this.state.retryBuild && !explicit)) return;
+    if (!explicit && this.state.atlas?.layers.project?.architecture) {
+      this.stopBuild();
+      return;
+    }
     const changes = this.watch.state?.round ?? this.watch.state;
     const ruleChanged =
       !changes?.impact?.patchable && changes?.items.some((item) => item.direct.length && !item.localReason);
@@ -467,6 +476,7 @@ export class CanvasBusiness {
       scope,
       explicit && this.draft ? { ...this.draft, stalled: undefined } : this.draft,
       this.depth,
+      this.guidance(),
     );
     const delta = this.watch.state;
     if (

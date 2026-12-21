@@ -306,7 +306,15 @@ export interface ModelFlow {
 
 export type ProjectLogicRole = "entry" | "responsibility" | "outcome";
 export type ProjectLogicNode = Explanation & { id: string; role: ProjectLogicRole; scenes: string[] };
-export type ProjectLogicLink = Explanation & { id: string; from: string; to: string; resume?: true };
+export type ModuleRelation = "calls" | "delivers" | "evaluates" | "shares" | "continues";
+export type ProjectLogicLink = Explanation & {
+  id: string;
+  from: string;
+  to: string;
+  resume?: true;
+  relation?: ModuleRelation;
+  resolved?: true;
+};
 export interface ModelProjectLogic {
   nodes: ProjectLogicNode[];
   links: ProjectLogicLink[];
@@ -417,6 +425,13 @@ export interface ProjectLocation {
 }
 
 export type ViewMessage =
+  | {
+      type: "architectureDesign";
+      request: string;
+      action: "read" | "save" | "import" | "export";
+      revision?: string;
+      design?: import("./designRules").Design;
+    }
   | { type: "layoutReport"; report: import("./layoutDiagnostics").LayoutReport }
   | ({ type: "openEditor" } & ProjectLocation)
   | { type: "selectWorkspace" }

@@ -1,3 +1,4 @@
+import { DesignChannel, editorChannel } from "./designBridge";
 import { Activity, memo, useEffect, useState } from "react";
 import { applyTheme } from "./instruments";
 import { createRoot } from "react-dom/client";
@@ -115,6 +116,8 @@ createRoot(document.querySelector("#root")!).render(
       <ModelSettings send={sendSettings} />
     </main>
   ) : (
-    <App />
+    <DesignChannel.Provider value={editorChannel(send)}>
+      <App />
+    </DesignChannel.Provider>
   ),
 );

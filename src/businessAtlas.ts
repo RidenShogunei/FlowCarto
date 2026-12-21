@@ -26,7 +26,13 @@ export function businessAtlas(
     });
   const assemble = (key: string, path: string, layer: BusinessLayer, depth: number): boolean => {
     if (depth > 7) return false;
-    const next: LogicLayer = { title: layer.title, nodes: [], edges: [], business: true };
+    const next: LogicLayer = {
+      ...(layer.architecture ? { architecture: layer.architecture } : {}),
+      title: layer.title,
+      nodes: [],
+      edges: [],
+      business: true,
+    };
     const positions = new Map<string, number>();
     layers[path] = next;
     for (const item of layer.nodes) {
@@ -48,8 +54,9 @@ export function businessAtlas(
         output: "",
         terminal: !open,
         evidence,
-        projectRole: depth === 0 ? item.role : undefined,
-        awaitingInput: depth === 0 && awaitsInput(item),
+        capability: item.capability,
+        projectRole: depth === 0 && !layer.architecture ? item.role : undefined,
+        awaitingInput: awaitsInput(item),
         pending: pending
           ? state.deferred?.includes(id)
             ? "可按需继续拆解"
@@ -62,7 +69,9 @@ export function businessAtlas(
         routes.push({ id, path: sub, title: item.title, category: "core", trigger: item.detail });
     }
     const links =
-      depth === 0 ? overviewLinks(layer, snapshot?.id === revision ? snapshot : undefined) : layer.links;
+      !layer.architecture && (depth === 0 || layer.nodes.some(awaitsInput))
+        ? overviewLinks(layer, snapshot?.id === revision ? snapshot : undefined)
+        : layer.links;
     for (const edge of links) {
       const from = positions.get(edge.from),
         to = positions.get(edge.to),
@@ -71,7 +80,17 @@ export function businessAtlas(
         next.edges.push({
           from,
           to,
-          kind: edge.resume ? "event" : "condition",
+          relation: edge.relation,
+          resolved: edge.resolved,
+          kind: edge.resume
+            ? "event"
+            : edge.relation === "delivers"
+              ? "data"
+              : edge.relation === "shares"
+                ? "shared"
+                : edge.relation
+                  ? "call"
+                  : "condition",
           resume: edge.resume,
           label: edge.title,
           when: edge.detail,

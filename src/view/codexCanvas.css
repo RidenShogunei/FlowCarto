@@ -307,7 +307,7 @@ body {
   gap: 3px;
 }
 .fc-switch button,
-.fc-business-status button,
+.fc-business-status > button,
 .fc-summary,
 .fc-primary {
   border: 0;
@@ -317,7 +317,7 @@ body {
   padding: 5px 10px;
 }
 .fc-switch button[aria-pressed="true"],
-.fc-business-status button:hover {
+.fc-business-status > button:hover {
   color: var(--accent);
   background: var(--accent-well);
 }
@@ -362,11 +362,11 @@ body {
   color: var(--muted);
   font-size: 12px;
 }
-.fc-business-status button {
+.fc-business-status > button {
   color: var(--accent);
   padding: 4px 6px;
 }
-.fc-business-status button:first-of-type,
+.fc-business-status > button:first-of-type,
 .fc-pane nav .fc-count {
   margin-left: auto;
 }

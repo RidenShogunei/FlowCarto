@@ -1,3 +1,11 @@
+import {
+  architectureMessages,
+  capabilityFiles,
+  moduleFileMap,
+  readRelation,
+  validateArchitecture,
+  type Architecture,
+} from "./capabilityDiscovery";
 import type { ModelProfile } from "./modelCompletion";
 import { modelConnection } from "./modelCompletion";
 import type { SourceRef, ProjectLogicRole, ProjectLogicLink } from "./model";
@@ -8,6 +16,7 @@ import { anchorKey, location } from "./businessEvidence";
 import { projectGraphIssues, logicObject } from "./projectLogic";
 
 export interface BusinessNode {
+  capability?: { key: string; files: string[] };
   id: string;
   title: string;
   detail: string;
@@ -16,6 +25,7 @@ export interface BusinessNode {
   inspect: SourceRef[];
 }
 export interface BusinessLayer {
+  architecture?: Architecture;
   title: string;
   nodes: BusinessNode[];
   links: ProjectLogicLink[];
@@ -54,8 +64,9 @@ export function messagesFor(
   focus?: Focus,
   feedback?: string,
   compact = false,
-  legacy: boolean | "2.9.0" = false,
+  legacy: boolean | "2.9.0" | "2.9.1" = false,
 ) {
+  if (!focus && !legacy) return architectureMessages(packet, feedback);
   const inputs = focus
     ? {
         goal: focus.node.title,
@@ -91,6 +102,9 @@ export function messagesFor(
         common +
         "\n" +
         (focus ? zoom : overview) +
+        (focus?.node.capability || focus?.ancestors.some((n) => n.capability)
+          ? "\n若用户补充信息后可继续原任务，请将本层接收输入的节点标为 entry，等待补充的节点标为 outcome。仅当已保存状态、补充后读取状态两处均有证据时，从等待节点回连原输入节点，边用 resume:true 并列出两个 refs。自动重试和新任务不能回连。"
+          : "") +
         (!focus && legacy !== true
           ? "\n逐个核对 outcome。单次请求结束时，用户目标可能仍待补充、确认或修正。若保存了未完成状态，用户下一轮输入能继续同一任务，保留等待节点为 outcome，并从它向原有接收输入的 entry 添加 resume:true 的边。title 写用户动作和条件，detail 写清怎样恢复原状态并继续校验。refs 至少给出两处不同实现行，分别支撑保留状态和再次读取处理。用户取消、最终成功或失败、无关的新任务、自动重试和没有证据的后续不连回线。"
           : "") +
@@ -98,7 +112,7 @@ export function messagesFor(
         (packet.interactive
           ? "\n交互式画布。总图聚焦 5–8 个核心职责，子图每层 2–5 个关键判断。给出简明中文，不复述上级标题。逐一核对同一条件的并列例外、阈值、失败和兜底结果。仅当存在未解释的新实现依据时填写 inspect。"
           : "") +
-        (!focus && !legacy
+        (!focus && legacy === "2.9.1"
           ? "\n首层只表达用户目标、核心业务决策与交付结果。全图优先控制在 5 至 9 个节点（包含入口和结果），不要把内部校验、清洗、样本读写、格式转换逐项铺开，留作 inspect 下钻。独立的用户目标分别保留入口，不同条件下的结果不能混为一谈。输出前沿每个入口逐条检查是否有可达的业务处理和交付结果。"
           : "") +
         (repair ? "\n" + repair : ""),
@@ -151,6 +165,11 @@ export class BusinessValidationError extends Error {}
 export class BusinessConnectivityError extends BusinessValidationError {}
 export function parseBusiness(content: string, packet: Packet, focus?: Focus): BusinessAnswer {
   const row = logicObject(content);
+  const architecture =
+    !focus &&
+    (row.kind === "architecture" ||
+      (Array.isArray(row.nodes) && row.nodes.length > 0 && row.nodes.every((n) => n?.role === "module")));
+  const fileMap = moduleFileMap(packet);
   if (focus && row.leaf) return { leaf: field(row.leaf) };
   if (focus && row.missing) return { missing: field(row.missing) };
   const locations = new Map([...packet.lines.values()].map((p) => [p.file + ":" + p.line, p]));
@@ -174,8 +193,18 @@ export function parseBusiness(content: string, packet: Packet, focus?: Focus): B
       );
     return [...selected.values()].slice(0, 6);
   };
-  if (!Array.isArray(row.nodes) || row.nodes.length > (focus ? 10 : 16) || row.nodes.length < (focus ? 2 : 3))
-    throw Error(focus ? "只有一个动作时请返回 leaf。" : "总图需要业务入口、关键职责和可见结果。");
+  if (
+    !Array.isArray(row.nodes) ||
+    row.nodes.length > (focus ? 10 : 16) ||
+    row.nodes.length < (focus ? 2 : architecture ? 1 : 3)
+  )
+    throw Error(
+      focus
+        ? "只有一个动作时请返回 leaf。"
+        : architecture
+          ? "请提供有源码依据的能力模块。"
+          : "总图需要业务入口、关键职责和可见结果。",
+    );
   const ids = new Set<string>(),
     names = new Set<string>(),
     anchors = new Set<string>();
@@ -201,6 +230,18 @@ export function parseBusiness(content: string, packet: Packet, focus?: Focus): B
     names.add(name);
     const evidence = refs(item.refs, where),
       inspect = refs(item.inspect);
+    if (
+      architecture &&
+      evidence.every((r) => {
+        const id = [...packet.lines].find(([, ref]) => location(ref) === location(r))?.[0];
+        const line = packet.text
+          .split("\n")
+          .find((x) => x.startsWith(id + " "))
+          ?.slice((id?.length ?? 0) + 1);
+        return line && /^(?:from\s+\S+\s+import\b|import\b|#|\/\/)/.test(line.trim());
+      })
+    )
+      throw new BusinessValidationError(where + "只有导入或注释，请补充实际行为。");
     const key = anchorKey(inspect);
     const repeat =
       parentAnchors.has(key) ||
@@ -209,7 +250,16 @@ export function parseBusiness(content: string, packet: Packet, focus?: Focus): B
         focus &&
         inspect.every((ref) => parents.some((p) => p.inspect.some((r) => location(ref) === location(r)))));
     anchors.add(key);
-    return { id, title, detail: field(item.detail), role, evidence, inspect: repeat ? [] : inspect };
+    const node: BusinessNode = {
+      id,
+      title,
+      detail: field(item.detail),
+      role,
+      evidence,
+      inspect: repeat ? [] : inspect,
+    };
+    if (architecture) node.capability = { key: "", files: capabilityFiles(item.files, fileMap, node) };
+    return node;
   });
   if (focus) {
     const existing = new Set(parents.flatMap((n) => n.evidence.map(location)));
@@ -238,9 +288,11 @@ export function parseBusiness(content: string, packet: Packet, focus?: Focus): B
     const from = a.id,
       to = b.id;
     const evidence = refs(item.refs, where);
-    if (item.resume === true && (focus || evidence.length < 2)) continue;
+    if (item.resume === true && evidence.length < 2) continue;
     // Keep the actual hand-off first, then the two declarations for navigation.
-    const proof = new Map([...evidence, a.evidence[0], b.evidence[0]].map((ref) => [location(ref), ref]));
+    const proof = new Map(
+      (architecture ? evidence : [...evidence, a.evidence[0], b.evidence[0]]).map((ref) => [location(ref), ref]),
+    );
     links.push({
       id: "e" + links.length,
       from,
@@ -248,11 +300,40 @@ export function parseBusiness(content: string, packet: Packet, focus?: Focus): B
       title: field(item.title, 50),
       detail: field(item.detail),
       evidence: [...proof.values()],
-      ...(item.resume === true ? { resume: true as const } : {}),
+      ...(architecture ? { relation: readRelation(item.relation) } : {}),
+      ...(item.resume === true || (architecture && item.relation === "continues")
+        ? { resume: true as const }
+        : {}),
     });
   }
-  const layer = { title: focus ? field(row.title ?? focus.node.title, 90) : "全局业务逻辑", nodes, links };
-  if (focus) return { layer };
+  const layer: BusinessLayer = {
+    title: focus ? field(row.title ?? focus.node.title, 90) : architecture ? "项目架构" : "全局业务逻辑",
+    nodes,
+    links,
+  };
+  if (focus) {
+    if (links.some((e) => e.resume)) layer.links = validatedContinuations(layer);
+    return { layer };
+  }
+  if (architecture) {
+    layer.architecture = validateArchitecture(layer, packet, row.paths);
+    const assign = object(row.assign ?? {});
+    const assignments = packet.entries.map((e) => {
+      const target = identifier(assign[e.id]);
+      const owners = nodes.filter((n) => n.capability?.files.includes(e.file));
+      const node = ids.has(target) || target === "aux" ? target : owners.length === 1 ? owners[0].id : "";
+      return { source: packet.lines.get(e.id)!, label: e.label, node };
+    });
+    return {
+      layer,
+      overview: {
+        name: field(row.name, 80),
+        purpose: field(row.purpose, 380),
+        audience: field(row.audience, 100),
+        assignments,
+      },
+    };
+  }
   layer.links = validatedContinuations(layer);
   const issues = projectGraphIssues({ nodes: nodes.map((n) => ({ ...n, scenes: [] })), links: layer.links });
   if (issues.length)

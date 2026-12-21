@@ -137,6 +137,7 @@ export class ModelAnalysis {
     private readonly delay = 3000,
     history?: (id: number) => Revision | undefined,
     diagnostics?: Pick<import("./scanDiagnostics").ScanDiagnostics, "record">,
+    private guidance: () => string = () => "",
   ) {
     this.watch = new BusinessWatch(() => this.publish(), delay, history, diagnostics);
     this.automatic = new LiveBusiness(delay, (revision, reason) => {
@@ -464,10 +465,17 @@ export class ModelAnalysis {
     focus: SourceRef | undefined,
     paths: AnalysisPathScope,
   ) {
-    return new AgentRun(revision, scope, focus, paths, () => {
-      this.running?.request.update({ phase: "reading", message: "等待确认是否读取分析范围外的文件" });
-      this.publish();
-    });
+    return new AgentRun(
+      revision,
+      scope,
+      focus,
+      paths,
+      () => {
+        this.running?.request.update({ phase: "reading", message: "等待确认是否读取分析范围外的文件" });
+        this.publish();
+      },
+      this.guidance,
+    );
   }
 
   // A branch switch or history eviction can leave a saved report without its
