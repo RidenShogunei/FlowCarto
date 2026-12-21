@@ -1,6 +1,6 @@
 # FlowCarto · 业务逻辑地图
 
-**开源内测版 · 源码预览 3.0.1**　[下载已发布的 2.6.1 内测包](https://github.com/RidenShogunei/FlowCarto/releases/tag/v2.6.1-beta.1) · [反馈问题](https://github.com/RidenShogunei/FlowCarto/issues/new/choose) · [使用指南](docs/guide.md) · [MIT](LICENSE)
+**开源内测版 · 3.0.1**　[下载 3.0.1 内测包](https://github.com/RidenShogunei/FlowCarto/releases/tag/v3.0.1-beta.1) · [反馈问题](https://github.com/RidenShogunei/FlowCarto/issues/new/choose) · [使用指南](docs/guide.md) · [MIT](LICENSE)
 
 ![FlowCarto · 这次改动，影响哪条业务规则？](media/cover.jpg)
 
@@ -12,14 +12,14 @@ FlowCarto 用一张可编辑的架构图展示项目能力和协作关系。选�
 
 ## 安装
 
-3.0.1 在 Codex、VS Code 和 Cursor 上共用架构画布。下钻检查改动后，返回总图可看每个模块还有多少处未读。点「下一处未读」逐条核对，再次修改的地方会重新亮起。选中业务路径可在原图追踪模块间协作，点击模块可以下钻。架构定义保存在本机，支持导入和导出。运行 `npm run package:beta` 构建 `business-logic-workbench-3.0.1.vsix` 和 `dist/flowcarto-codex-3.0.1.zip`。下表是已发布的旧版内测包。
+3.0.1 在 Codex、VS Code 和 Cursor 上共用架构画布。下钻检查改动后，返回总图可看每个模块还有多少处未读。点「下一处未读」逐条核对，再次修改的地方会重新亮起。架构定义保存在本机，支持导入和导出。
 
 | 使用环境 | 下载 | 安装方式 |
 | --- | --- | --- |
-| VS Code 1.100+ 或兼容的 Cursor | [business-logic-workbench-2.6.1.vsix](https://github.com/RidenShogunei/FlowCarto/releases/download/v2.6.1-beta.1/business-logic-workbench-2.6.1.vsix) | 扩展面板 → 更多操作 → 从 VSIX 安装 |
-| Codex | [flowcarto-codex-2.6.1.zip](https://github.com/RidenShogunei/FlowCarto/releases/download/v2.6.1-beta.1/flowcarto-codex-2.6.1.zip) | 解压时保留隐藏目录 `.agents`，按 [Codex 安装说明](docs/codex.md) 操作 |
+| VS Code 1.100+ 或兼容的 Cursor | [business-logic-workbench-3.0.1.vsix](https://github.com/RidenShogunei/FlowCarto/releases/download/v3.0.1-beta.1/business-logic-workbench-3.0.1.vsix) | 扩展面板 → 更多操作 → 从 VSIX 安装 |
+| Codex | [flowcarto-codex-3.0.1.zip](https://github.com/RidenShogunei/FlowCarto/releases/download/v3.0.1-beta.1/flowcarto-codex-3.0.1.zip) | 解压时保留隐藏目录 `.agents`，按 [Codex 安装说明](docs/codex.md) 操作 |
 
-这两个包可独立使用。分析 Python 项目需 Python 3.11+。扩展 ID 沿用 `logic-workbench.business-logic-workbench`，可在旧版上直接升级。已打开的窗口请在方便时重载。
+两个安装包可独立使用，下载后可用 [SHA256SUMS](https://github.com/RidenShogunei/FlowCarto/releases/download/v3.0.1-beta.1/SHA256SUMS) 核对文件完整性。分析 Python 项目需 Python 3.11+。扩展 ID 沿用 `logic-workbench.business-logic-workbench`，可在旧版上直接升级。已打开的窗口请在方便时重载。
 
 > **源码与费用**　仅查看本地模块和调用关系无需模型。新项目默认关闭智能更新。手动分析、启用智能更新或开启改动解读后，所选模型可能收到项目说明、源码片段和改动，可能产生费用。本机 CLI 也可能联网。请先确认分析范围和服务商，妥善保管含源码的缓存和导出文件。
 
