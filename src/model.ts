@@ -428,7 +428,8 @@ export type ViewMessage =
   | {
       type: "architectureDesign";
       request: string;
-      action: "read" | "save" | "import" | "export";
+      action: "read" | "save" | "import" | "export" | "reviews";
+      patch?: import("./reviewStore").ReviewPatch[];
       revision?: string;
       design?: import("./designRules").Design;
     }

@@ -1,3 +1,4 @@
+import { useReview } from "./useReview";
 import { useDesign } from "./designBridge";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ArchitectureView } from "../architecture";
@@ -181,6 +182,7 @@ export function ProjectLogic({ data, model, live, send, configure }: Props) {
   const entry = routes.find((item) => item.id === route);
   const fresh = atlas?.revision === data.revision;
   const tracking = filter === "all" ? full : (full?.round ?? full);
+  const review = useReview(tracking?.items ?? []);
   const topics = useMemo(() => topicsFor(tracking?.items ?? [], filter === "recent"), [tracking, filter]);
   const displayedChange = tracking?.items.find((item) => item.key === changeKey);
   const selectedTopic = displayedChange && topics.find((t) => t.key === displayedChange.topic);
@@ -375,6 +377,7 @@ export function ProjectLogic({ data, model, live, send, configure }: Props) {
   }
 
   function locate(topic: Topic, action: "locate" | "impact", id = topic.anchor?.id, item = topic.items[0]) {
+    review.see(item);
     const addition = choices?.find((a) =>
       a.branch
         ? a.branch.key === item.key
@@ -1171,6 +1174,7 @@ export function ProjectLogic({ data, model, live, send, configure }: Props) {
               )}
               {full && tracking && (!growthBar || feed || displayedChange) && (
                 <ChangeList
+                  see={review.see}
                   live={tracking}
                   full={full}
                   topics={topics}
@@ -1293,6 +1297,7 @@ export function ProjectLogic({ data, model, live, send, configure }: Props) {
                       key={key}
                       design={design}
                       changes={tracking}
+                      review={review}
                       locateFile={(file, line = 1) =>
                         send({
                           type: "source",
@@ -1358,7 +1363,10 @@ export function ProjectLogic({ data, model, live, send, configure }: Props) {
                       recent={filter === "recent"}
                       impact={impact}
                       levelOnly={levelOnly}
-                      switchItem={(i) => focusChange(i.key)}
+                      switchItem={(i) => {
+                        review.see(i);
+                        focusChange(i.key);
+                      }}
                       jump={(id) => locate(selectedTopic, "locate", id, displayedChange)}
                       close={() => {
                         focusChange(undefined);

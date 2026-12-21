@@ -475,6 +475,9 @@ test("saved activity follows line moves, compares the last edit with its actual 
   const r4 = s.capture({ ...r3.files, [file]: "# shift\n" + r3.files[file] }, inventory);
   const next = graph.compare(r4, history).state.items;
   assert.equal(next.find((x) => x.key === old.key).touched, 3);
+  assert.match(old.reviewVersion, /^[a-f0-9]{20}$/);
+  assert.equal(next.find((x) => x.key === old.key).reviewVersion, old.reviewVersion);
+  assert.notEqual(graph.compare(r2, history).state.items[0].reviewVersion, old.reviewVersion);
   assert.equal(topicsFor(next, true).length, 1);
   assert.equal(topicsFor(next, true)[0].items[0].after.line, 1);
   assert.equal(topicsFor(next).length, 2);

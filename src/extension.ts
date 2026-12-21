@@ -1,3 +1,4 @@
+import { reviews } from "./reviewStore";
 import { readDesign, saveDesign } from "./designStore";
 import { parseDesign } from "./designRules";
 import { createHash, randomUUID } from "node:crypto";
@@ -588,6 +589,11 @@ class Workbench implements vscode.Disposable {
         const reply = (value?: unknown, error?: string) =>
           view.postMessage({ type: "architectureDesignResult", request: message.request, value, error });
         try {
+          if (message.action === "reviews") {
+            if (message.patch && !vscode.workspace.isTrusted) throw Error("请信任工作区后再保存查看记录。");
+            void reply(reviews(root, message.patch));
+            break;
+          }
           if (message.action === "read") {
             void reply(readDesign(root));
             break;

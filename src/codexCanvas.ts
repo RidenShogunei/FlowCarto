@@ -1,4 +1,5 @@
 declare const FLOWCARTO_ICON: string;
+import { reviews } from "./reviewStore";
 import { readDesign, saveDesign } from "./designStore";
 import { randomBytes } from "node:crypto";
 import { spawn } from "node:child_process";
@@ -451,10 +452,11 @@ async function serve(root: string) {
     }
     if (req.headers.authorization !== "Bearer " + token) return reject();
     lastVisit = Date.now();
-    if (req.url === "/design" && (req.method === "GET" || req.method === "POST")) {
+    const reviewing = req.url === "/reviews";
+    if ((reviewing || req.url === "/design") && (req.method === "GET" || req.method === "POST")) {
       try {
         if (req.method === "GET") {
-          json(res, readDesign(root));
+          json(res, reviewing ? reviews(root) : readDesign(root));
           return;
         }
         if (req.headers["content-type"] !== "application/json") return reject(415);
@@ -464,8 +466,8 @@ async function serve(root: string) {
           if ((bytes += part.length) > 524288) return reject(413);
           chunks.push(part);
         }
-        const { revision, design } = JSON.parse(Buffer.concat(chunks).toString("utf8"));
-        json(res, saveDesign(root, revision, design));
+        const { revision, design, patch } = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+        json(res, reviewing ? reviews(root, patch) : saveDesign(root, revision, design));
       } catch (e) {
         json(res, { error: e instanceof Error ? e.message : "架构定义保存失败。" });
       }

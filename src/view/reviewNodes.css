@@ -1,0 +1,80 @@
+.review-graph {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+}
+.review-graph [data-review="seen"],
+.review-graph [data-review="confirmed"] {
+  --changed-wire: #91b3d9;
+}
+.review-graph [data-review="visited"],
+.review-graph [data-review="partial"] {
+  --changed-wire: #73ccdc;
+}
+.review-graph [data-review="again"] {
+  --changed-wire: #ffaf63;
+}
+.review-graph [data-review="todo"] {
+  --changed-wire: var(--caution);
+}
+.review-graph .pl-block[data-review] {
+  background: var(--changed-wire);
+  box-shadow: 0 0 9px color-mix(in srgb, var(--changed-wire) 18%, transparent);
+}
+.review-graph .pl-block:is([data-review="seen"], [data-review="confirmed"]) {
+  background: color-mix(in srgb, var(--changed-wire) 52%, var(--surface));
+  box-shadow: none;
+}
+.review-graph .pl-block[data-review] .pl-action em {
+  color: var(--changed-wire);
+  top: 7px;
+  right: 8px;
+  font: 500 11px/1.35 var(--mono);
+  background: var(--surface);
+  padding-inline: 2px;
+}
+.review-graph .pl-block[data-review] .pl-node-cap > svg:last-child {
+  visibility: hidden;
+}
+.review-graph [data-review-dim="true"]:not(:hover, :focus-within, [data-active="true"]) {
+  opacity: 0.32;
+}
+.review-graph .pl-block[data-review]:is([data-active="true"], :focus-within) {
+  outline: 2px solid var(--ink);
+  outline-offset: 3px;
+}
+.review-graph .pl-block[data-todo]:not([data-review="todo"]) .pl-action em:before {
+  content: "● ";
+  color: var(--caution);
+}
+.review-graph .rv-meter {
+  position: absolute;
+  bottom: 3px;
+  left: 10px;
+  right: 10px;
+  background: var(--strong-rule);
+  height: 3px;
+  border-radius: 3px;
+  overflow: hidden;
+}
+.review-graph .rv-meter i {
+  display: block;
+  background: var(--changed-wire);
+  height: 100%;
+}
+.review-graph .br-node[data-review] b {
+  color: var(--changed-wire);
+}
+.review-graph .am {
+  min-height: 260px;
+}
+.fc-body .review-graph .pl-plot {
+  min-height: 230px;
+}
+.review-graph [role="alert"] {
+  color: var(--caution);
+}

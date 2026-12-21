@@ -49,6 +49,19 @@ test(
       assert.ok(res.ok && (await res.arrayBuffer()).byteLength > 0);
     }
     assert.equal((await request("/design", { headers: {} })).status, 403);
+    assert.equal((await request("/reviews", { headers: {} })).status, 403);
+    const review = { key: "a".repeat(20), version: "c".repeat(20), value: "confirmed" };
+    const postReview = async (patch) =>
+      (
+        await request("/reviews", {
+          method: "POST",
+          headers: { ...headers, "Content-Type": "application/json" },
+          body: JSON.stringify({ patch }),
+        })
+      ).json();
+    assert.deepEqual(await postReview([review]), [review]);
+    assert.ok((await postReview([{ ...review, key: "invalid" }])).error);
+    assert.deepEqual(await (await request("/reviews")).json(), [review]);
     const before = await (await request("/design")).json();
     assert.deepEqual(before.design.operations, []);
     const save = async (guidance) =>

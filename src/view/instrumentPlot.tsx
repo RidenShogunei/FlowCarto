@@ -6,6 +6,11 @@ import { logicLayout, liveLogicLayout, projectLayout } from "./logicLayout";
 import { machineLayout } from "./machineLayout";
 import { Icon } from "./instruments";
 import { businessRoutes, isolateRoute } from "./businessRoutes";
+import type { BusinessChange } from "../businessChanges";
+import { ReviewBar } from "./reviewBar";
+import { progress, relatedEdits, type NodeProgress } from "./reviewProgress";
+import type { Review } from "./useReview";
+import "./reviewNodes.css";
 import { ArchitectureMap } from "./architectureMap";
 import { RouteOverview } from "./routeOverview";
 
@@ -17,7 +22,6 @@ export type Camera = {
   slots?: Map<string, number>;
   projectSlots?: Map<string, number>;
   route?: string;
-  reviewed?: Set<string>;
   group?: string;
   scenario?: string;
 };
@@ -105,12 +109,46 @@ function Context({ shell, select }: { shell: Housing; select: (index?: number) =
 
 export type PlotProps = Parameters<typeof ExpandedPlot>[0];
 export function LogicPlot(props: PlotProps) {
+  const { review, changes, locateFile } = props;
+  if (!review || !changes?.items.length) return <PlotBody {...props} />;
+  return (
+    <section className="review-graph">
+      <ReviewBar {...review} locateFile={locateFile} />
+      {review.error && <small role="alert">{review.error}</small>}
+      <PlotBody {...props} reviewItems={props.reviewItems ?? ((n) => relatedEdits(n, changes.items))} />
+    </section>
+  );
+}
+
+function reviewNodes(props: PlotProps) {
+  const { review, layer, reviewItems } = props;
+  if (!review || !reviewItems) return props;
+  const sets = layer.nodes.map(reviewItems);
+  const nodes = new Map(
+    layer.nodes.map((n, i) => [n, progress(sets[i], review.status, review.visited(n, sets[i]), review.filter)]),
+  );
+  const focused = sets.findIndex((list) => list.some((item) => item.key === review.focus?.key));
+  return {
+    ...props,
+    selected: focused < 0 ? props.selected : nameKey(layer.nodes[focused]),
+    nodeProgress: (n: LogicAction) => nodes.get(n),
+    onNode: (i: number) => {
+      review.onFocus(undefined);
+      review.enter(layer.nodes[i], sets[i], (props.reviewContainer ?? props.childrenAt)(i));
+      props.onNode(i);
+    },
+  };
+}
+function ReviewedPlot(props: PlotProps) {
+  return <ExpandedPlot {...reviewNodes(props)} />;
+}
+function PlotBody(props: PlotProps) {
   const { layer, camera } = props;
   const routes = props.path === "project" ? businessRoutes(layer) : [];
   const [view, setView] = useState(camera.route);
   const subCamera = useRef(new Map<string, Camera>());
-  if (props.path === "project" && layer.architecture) return <ArchitectureMap {...props} Plot={ExpandedPlot} />;
-  if (!routes.length) return <ExpandedPlot {...props} />;
+  if (props.path === "project" && layer.architecture) return <ArchitectureMap {...props} Plot={ReviewedPlot} />;
+  if (!routes.length) return <ReviewedPlot {...props} />;
   const key = (i: number) => (i < 0 ? "other" : "entry/" + layer.nodes[i].title);
   const choose = (next?: string) => {
     camera.route = next;
@@ -118,6 +156,7 @@ export function LogicPlot(props: PlotProps) {
   };
   const current = routes.find((r) => key(r.entry) === view);
   const all = view === "all";
+  const reviewed = reviewNodes(props);
   const selected = current && current.entry >= 0 ? layer.nodes[current.entry].title : "其他接入与新增";
   const active = current && isolateRoute(layer, current.ids);
   if (current && view && !subCamera.current.has(view)) subCamera.current.set(view, { x: 0, y: 0, zoom: 1 });
@@ -129,9 +168,9 @@ export function LogicPlot(props: PlotProps) {
         {!all && <button onClick={() => choose("all")}>全部连线</button>}
       </div>
       {all ? (
-        <ExpandedPlot key="all" {...props} />
+        <ReviewedPlot key="all" {...props} />
       ) : current && active ? (
-        <ExpandedPlot
+        <ReviewedPlot
           {...props}
           key={view}
           camera={subCamera.current.get(view!)!}
@@ -150,7 +189,8 @@ export function LogicPlot(props: PlotProps) {
         <RouteOverview
           layer={layer}
           routes={routes}
-          inspect={props.onNode}
+          inspect={reviewed.onNode}
+          nodeProgress={reviewed.nodeProgress}
           open={(i) => choose(key(routes[i].entry))}
           hasChange={props.hasChange}
           affected={props.affected}
@@ -174,6 +214,7 @@ function ExpandedPlot({
   candidate,
   changeLabel,
   changeSummary,
+  nodeProgress,
   center,
   camera,
   partial,
@@ -184,6 +225,10 @@ function ExpandedPlot({
   childrenAt,
   onLayout,
 }: {
+  review?: Review;
+  reviewItems?: (n: LogicAction) => BusinessChange[];
+  reviewContainer?: (i: number) => boolean;
+  nodeProgress?: (n: LogicAction) => NodeProgress | undefined;
   design?: import("../designRules").Design;
   changes?: import("../businessChanges").BusinessChanges;
   locateFile?: (file: string, line?: number) => void;
@@ -466,8 +511,9 @@ function ExpandedPlot({
             </svg>
             {drawing.nodes.map((p) => {
               const n = layer.nodes[p.id],
-                impact = affected(n),
-                changed = impact || hasChange(n),
+                review = nodeProgress?.(n),
+                impact = affected(n) && !review?.count,
+                changed = !!review?.count || impact || hasChange(n),
                 chosen = focus === p.id;
               const summary = changeSummary?.(n);
               const matched = highlighted && n.scenes?.includes(highlighted);
@@ -515,6 +561,9 @@ function ExpandedPlot({
                   data-dim={muted}
                   data-changed={changed}
                   data-impact={impact}
+                  data-review={review?.tone}
+                  data-review-dim={review?.dim || undefined}
+                  data-todo={review?.todo || undefined}
                   style={{
                     viewTransitionName: portId(path + "/" + p.id),
                     width: p.w,
@@ -531,6 +580,9 @@ function ExpandedPlot({
                       " · " +
                       n.title +
                       "\n" +
+                      (review?.text
+                        ? review.text + (review.todo ? " · " + review.todo + " 待处理" : "") + "\n"
+                        : "") +
                       (summary ? summary + "\n" : "") +
                       n.rule
                     }
@@ -588,9 +640,15 @@ function ExpandedPlot({
                         {childrenAt(p.id) ? "  ›" : ""}
                       </code>
                     )}
+                    {review && review.count > 1 && review.read < review.count && (
+                      <span className="rv-meter" aria-hidden="true">
+                        <i style={{ width: (100 * review.read) / review.count + "%" }} />
+                      </span>
+                    )}
                     {changed && (
                       <em>
-                        {changeLabel?.(n) ??
+                        {review?.text ??
+                          changeLabel?.(n) ??
                           (impact
                             ? candidate?.(n)
                               ? "候选位置"

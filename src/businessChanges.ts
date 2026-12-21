@@ -46,6 +46,7 @@ export type BusinessChange = {
   file: string;
   kind: "added" | "removed" | "edited" | "unavailable";
   touched: number;
+  reviewVersion?: string;
   topic: string;
   headline: string;
   structure?: string;
@@ -507,6 +508,11 @@ export class BusinessBaseline {
           file,
           kind: unavailable ? "unavailable" : !ol ? "added" : !nl ? "removed" : "edited",
           touched: edit.id,
+          // Hash full hunks, not clipped previews or shifting line numbers. Revision
+          // numbers alone can recur when a project is indexed from scratch.
+          reviewVersion: digest(
+            JSON.stringify([edit.id, oldLines.slice(os - 1, os - 1 + ol), newLines.slice(ns - 1, ns - 1 + nl)]),
+          ).slice(0, 20),
           topic: key,
           headline: "",
           attachment,

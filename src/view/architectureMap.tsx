@@ -18,7 +18,6 @@ export function ArchitectureMap({ Plot, ...props }: PlotProps & { Plot: Componen
     setPath(s);
   };
   const [panel, open] = useState<Panel>();
-  const [read, mark] = useState(() => props.camera.reviewed ?? new Set<string>());
   const model = moduleProjection(layer, design ?? emptyDesign(), changes, parent);
   const { context, index, mismatches, paths, items, wires, files, sources, unplaced, unresolved } = model;
   const pathIds = paths.find((p) => p.title === path)?.sequence;
@@ -52,8 +51,6 @@ export function ArchitectureMap({ Plot, ...props }: PlotProps & { Plot: Componen
   };
   const current = panel?.mode === "module" ? graph.nodes.findIndex((n) => n.capability?.key === panel.id) : -1;
   const changed = changes?.items ?? [];
-  const entryKey = (item: (typeof changed)[number]) => changes?.base + "@" + item.key + "@" + item.touched;
-  const unread = changed.filter((x) => !read.has(entryKey(x)));
   const pending = (index.get("unassigned")?.files ?? []).map((f) => changes?.moved?.[f] ?? f);
   const fileLink = (file: string) => (
     <button key={file} onClick={() => locateFile?.(file)}>
@@ -94,7 +91,6 @@ export function ArchitectureMap({ Plot, ...props }: PlotProps & { Plot: Componen
         {!!changed.length && (
           <button className="am-news" onClick={() => open({ mode: "news" })}>
             本轮变化 {changed.length}
-            {unread.length ? " · " + unread.length + " 未读" : ""}
           </button>
         )}
         {!!mismatches.length && (
@@ -111,7 +107,17 @@ export function ArchitectureMap({ Plot, ...props }: PlotProps & { Plot: Componen
       {pathIds && (
         <div className="am-path">
           {pathIds.map((n, i) => (
-            <button key={i} onClick={() => select(n)}>
+            <button
+              key={i}
+              onClick={() => {
+                props.review?.enter(
+                  graph.nodes[n],
+                  items[n],
+                  !!index.get(graph.nodes[n].capability?.key ?? "")?.group || sources[n].some(props.childrenAt),
+                );
+                select(n);
+              }}
+            >
               {i > 0 ? "→  " : ""}
               {graph.nodes[n].title}
             </button>
@@ -141,11 +147,6 @@ export function ArchitectureMap({ Plot, ...props }: PlotProps & { Plot: Componen
                       ? "关系依据"
                       : "本轮逻辑变化"}
             </strong>
-            {panel.mode === "news" && !!unread.length && (
-              <button onClick={() => mark((props.camera.reviewed = new Set(changed.map(entryKey))))}>
-                标记本轮已读
-              </button>
-            )}
             <button onClick={() => open(undefined)}>收起 ×</button>
           </div>
           {panel.mode === "edge" && (
@@ -183,7 +184,12 @@ export function ArchitectureMap({ Plot, ...props }: PlotProps & { Plot: Componen
               ];
               return (
                 <article key={item.key}>
-                  <button onClick={() => locateFile?.(item.file, item.after?.line)}>
+                  <button
+                    onClick={() => {
+                      props.review?.see(item);
+                      locateFile?.(item.file, item.after?.line);
+                    }}
+                  >
                     {targets.join("、") || item.direct[0]?.title || "待定位"}　{item.file}{" "}
                     {item.after ? "· L" + item.after.line : ""} ↗
                   </button>
@@ -198,6 +204,14 @@ export function ArchitectureMap({ Plot, ...props }: PlotProps & { Plot: Componen
       <Plot
         {...props}
         layer={graph}
+        reviewItems={(node) =>
+          items[position(node)].length
+            ? items[position(node)]
+            : [...new Set(originals(node).flatMap((x) => props.reviewItems?.(x) ?? []))]
+        }
+        reviewContainer={(i) =>
+          !!index.get(graph.nodes[i].capability?.key ?? "")?.group || sources[i].some(props.childrenAt)
+        }
         scene={pathIds ? "path" : undefined}
         onNode={select}
         onWire={(i) => {

@@ -20,7 +20,7 @@ export type DesignSnapshot = { revision: string; design: Design };
 const FORMAT = 1;
 const MAX_BYTES = 512 * 1024;
 
-function designHome(): string {
+export function designHome(): string {
   const override = process.env.FLOWCARTO_DESIGN_HOME;
   if (override) return resolve(override);
   return join(homedir(), ".flowcarto", "designs");
@@ -50,7 +50,7 @@ function lockPath(root: string): string {
   return join(designHome(), projectStorageKey(root) + ".lock");
 }
 
-function withFileLock<T>(root: string, run: () => T): T {
+export function withFileLock<T>(root: string, run: () => T): T {
   const lock = lockPath(root);
   mkdirSync(designHome(), { recursive: true });
   let handle: number;
@@ -59,7 +59,7 @@ function withFileLock<T>(root: string, run: () => T): T {
     writeFileSync(handle, String(process.pid), "utf8");
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;
-    if (code === "EEXIST") throw new Error("无法获取设计文件锁，请稍后重试。");
+    if (code === "EEXIST") throw new Error("无法获取项目文件锁，请稍后重试。");
     throw error;
   }
   try {

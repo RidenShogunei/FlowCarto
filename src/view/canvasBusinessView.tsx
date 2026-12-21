@@ -1,3 +1,4 @@
+import { useReview } from "./useReview";
 import { useDesign } from "./designBridge";
 import { useEffect, useRef, useState } from "react";
 import type { BusinessView, CanvasSnapshot } from "../canvasProtocol";
@@ -216,6 +217,7 @@ export function BusinessCanvas({
     full && view.localBase === undefined
       ? (changes?.additions?.reduce<LogicAtlas | undefined>((a, x) => a && withAddition(a, x), raw) ?? raw)
       : raw;
+  const review = useReview(items);
   const { design, control } = useDesign(raw?.layers.project);
   const steps = atlas ? trail(atlas, names) : [];
   const path = steps.at(-1)?.path ?? "project";
@@ -395,7 +397,14 @@ export function BusinessCanvas({
         {(enabled || view.tasks > 0) && status}
         {notice}
         {items.length > 0 && (
-          <button className="fc-summary" data-hot="true" onClick={() => jump(items[0].file, items[0].after?.line)}>
+          <button
+            className="fc-summary"
+            data-hot="true"
+            onClick={() => {
+              review.see(items[0]);
+              jump(items[0].file, items[0].after?.line);
+            }}
+          >
             业务变化 · {items.length}　{items[0].headline} →
           </button>
         )}
@@ -524,7 +533,9 @@ export function BusinessCanvas({
         <LogicPlot
           key={path}
           design={design}
-          changes={changes}
+          changes={changes?.revision === snapshot.revision ? changes : undefined}
+          review={review}
+          reviewItems={(n) => marks[graph.nodes.indexOf(n)]?.direct ?? []}
           locateFile={jump}
           camera={cameras.current.get(path)!}
           partial={!!atlas.partial}
@@ -594,6 +605,7 @@ export function BusinessCanvas({
                         {match?.n && (
                           <button
                             onClick={() => {
+                              review.see(item);
                               go(locate(atlas, match.p));
                               show({ kind: "node", node: match.n! });
                             }}
@@ -601,7 +613,13 @@ export function BusinessCanvas({
                             定位流程 · {match.n.title} →
                           </button>
                         )}
-                        <Change item={item} jump={jump} />
+                        <Change
+                          item={item}
+                          jump={(file, line) => {
+                            review.see(item);
+                            jump(file, line);
+                          }}
+                        />
                       </div>
                     );
                   })}
@@ -625,7 +643,14 @@ export function BusinessCanvas({
                   {wire && !!linked.length && <h3>引用的源码有改动 · 需核对该条件</h3>}
                   {selected?.pending && <p>{selected.pending}</p>}
                   {linked.map((item) => (
-                    <Change key={item.key} item={item} jump={jump} />
+                    <Change
+                      key={item.key}
+                      item={item}
+                      jump={(file, line) => {
+                        review.see(item);
+                        jump(file, line);
+                      }}
+                    />
                   ))}
                   <Evidence refs={refs} api={api} snapshot={snapshot} jump={jump} base={atlas.revision} />
                 </>

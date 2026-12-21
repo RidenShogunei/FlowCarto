@@ -1,6 +1,6 @@
 # FlowCarto · 业务逻辑地图
 
-**开源内测版 · 源码预览 3.0.0**　[下载已发布的 2.6.1 内测包](https://github.com/RidenShogunei/FlowCarto/releases/tag/v2.6.1-beta.1) · [反馈问题](https://github.com/RidenShogunei/FlowCarto/issues/new/choose) · [使用指南](docs/guide.md) · [MIT](LICENSE)
+**开源内测版 · 源码预览 3.0.1**　[下载已发布的 2.6.1 内测包](https://github.com/RidenShogunei/FlowCarto/releases/tag/v2.6.1-beta.1) · [反馈问题](https://github.com/RidenShogunei/FlowCarto/issues/new/choose) · [使用指南](docs/guide.md) · [MIT](LICENSE)
 
 ![FlowCarto · 这次改动，影响哪条业务规则？](media/cover.jpg)
 
@@ -12,7 +12,7 @@ FlowCarto 用一张可编辑的架构图展示项目能力和协作关系。选�
 
 ## 安装
 
-3.0.0 在 Codex、VS Code 和 Cursor 上共用架构画布。选中业务路径可在原图追踪模块间协作，点击模块可以下钻。架构定义保存在本机，支持导入和导出。运行 `npm run package:beta` 构建 `business-logic-workbench-3.0.0.vsix` 和 `dist/flowcarto-codex-3.0.0.zip`。下表是已发布的旧版内测包。
+3.0.1 在 Codex、VS Code 和 Cursor 上共用架构画布。下钻检查改动后，返回总图可看每个模块还有多少处未读。点「下一处未读」逐条核对，再次修改的地方会重新亮起。选中业务路径可在原图追踪模块间协作，点击模块可以下钻。架构定义保存在本机，支持导入和导出。运行 `npm run package:beta` 构建 `business-logic-workbench-3.0.1.vsix` 和 `dist/flowcarto-codex-3.0.1.zip`。下表是已发布的旧版内测包。
 
 | 使用环境 | 下载 | 安装方式 |
 | --- | --- | --- |

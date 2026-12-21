@@ -4,7 +4,7 @@ FlowCarto 有两个独立安装包。VSIX 提供编辑器里的实时工作台�
 
 ## 从本地目录安装
 
-源码预览 3.0.0 可用 `npm run package:beta` 生成 `dist/flowcarto-codex-3.0.0.zip`。也可[下载已发布的 2.6.1 内测版 ZIP](https://github.com/RidenShogunei/FlowCarto/releases/download/v2.6.1-beta.1/flowcarto-codex-2.6.1.zip)。需要下方的插件目录结构，请选择文件名包含 codex 的附件。
+源码预览 3.0.1 可用 `npm run package:beta` 生成 `dist/flowcarto-codex-3.0.1.zip`。也可[下载已发布的 2.6.1 内测版 ZIP](https://github.com/RidenShogunei/FlowCarto/releases/download/v2.6.1-beta.1/flowcarto-codex-2.6.1.zip)。需要下方的插件目录结构，请选择文件名包含 codex 的附件。
 
 需要支持 `codex plugin` 的 Codex、Node.js 22+ 和 Git。分析 Python 时还需要 Python 3.11+，Windows 使用 `python`，其他系统使用 `python3`。请在能读取本地项目的 Codex 会话中使用。
 
@@ -44,6 +44,10 @@ CLI 未检测到时，在「高级设置」输入可信的可执行文件绝对�
 「测试连接」使用内置样例，不提交项目源码，不保存表单。测试可能消耗额度或产生费用。选择「保存配置」后返回画布，新配置会暂停当前的模型请求，保留上一张业务图和本地监听。切换 API、CLI 或模型会保留当前项目已核对的业务图、展开深度、改动解读和分支进度。确认后点「沿用原图并启用新模型」，新模型只接手未完成或依据发生变化的工作。项目源码未变且已核对完时，不发建图请求。若还有其他项目窗口在运行，它们继续使用各自的配置。
 
 配置放在用户主目录的 `.flowcarto/codex` 下，以项目真实路径区分，独立于编辑器和 Codex 对话。Windows 使用当前用户的 DPAPI 加密配置，其他系统的密钥只保留到本次服务退出。服务地址相同时，留空可复用已保存密钥。要清除密钥，请在 API 页勾选移除并保存。切换 CLI 会保留已配置的 API。不要把密钥写入服务地址、项目文件或聊天消息。
+
+## 下钻和检查改动
+
+业务图有改动时，点「下一处未读」核对差异。分组上的进度按改动处数统计，查看过的地方变蓝，再次修改会变橙。可筛选未读和待办，或点「复制待办反馈」整理手动标记的位置。查看进度与项目架构分开保存在本机。查看及标记操作不会请求模型。
 
 ## 追踪业务逻辑变化
 

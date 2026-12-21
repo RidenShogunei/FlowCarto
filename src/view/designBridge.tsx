@@ -60,11 +60,12 @@ export function canvasChannel(token: string): Transport {
       if (file.size > 524288) throw Error("定义文件不能超过 512 KiB。");
       return parseDesign(JSON.parse(await file.text()));
     }
-    const response = await fetch("/design", {
+    const writing = op.action === "save" || !!op.patch;
+    const response = await fetch(op.action === "reviews" ? "/reviews" : "/design", {
       headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
       cache: "no-store",
-      method: op.action === "save" ? "POST" : "GET",
-      body: op.action === "save" ? JSON.stringify(op) : undefined,
+      method: writing ? "POST" : "GET",
+      body: writing ? JSON.stringify(op) : undefined,
     });
     if (!response.ok) throw Error("无法访问本机架构定义，请核对服务版本。");
     const value = await response.json();
