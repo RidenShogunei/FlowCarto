@@ -1,253 +1,566 @@
-import {useEffect,useRef,useState} from "react";
-import type {BusinessView,CanvasSnapshot} from "../canvasProtocol";
-import type {BusinessChange} from "../businessChanges";
-import type {LogicAction,LogicAtlas,LogicLayer} from "../projectLogic";
-import type {SourceRef} from "../model";
-import {LogicPlot,wireKey,type Camera} from "./instrumentPlot";
+import { useEffect, useRef, useState } from "react";
+import type { BusinessView, CanvasSnapshot } from "../canvasProtocol";
+import type { BusinessChange } from "../businessChanges";
+import type { LogicAction, LogicAtlas, LogicLayer } from "../projectLogic";
+import type { SourceRef } from "../model";
+import { LogicPlot, wireKey, type Camera } from "./instrumentPlot";
 import { ReviewDetails, reviewStages } from "./reviewTiming";
-import {withAddition} from "./growthGraph";
+import { withAddition } from "./growthGraph";
 
-type Api=(url:string,method?:string)=>Promise<Response>;
-type Jump=(file:string,line?:number)=>void;
-type Anchor=Pick<LogicAction,"id"|"title"|"evidence">;
-type Panel={kind:"changes"}|{kind:"node";node:Anchor}|{kind:"wire";id:string};
-const touches=(r:SourceRef,s?:SourceRef)=>s&&r.file===s.file&&r.line<=s.endLine&&s.line<=r.endLine;
-const belongs=(id:string,key?:string)=>!!key&&(id===key||id.startsWith(key+"/"));
-function relation(node:LogicAction,item:BusinessChange,base:boolean){
-  if(base){
-    const patch=item.explanation?.patch;
-    if(patch&&(belongs(patch.anchor,node.id)||patch.impacts.some(i=>i.id===node.id)))return "可能影响";
-    if(item.direct.some(t=>belongs(t.id,node.id)))return "修改";
-    if(item.possible.some(t=>belongs(t.id,node.id))||item.explanation?.parent===node.id)return "可能影响";
+type Api = (url: string, method?: string) => Promise<Response>;
+type Jump = (file: string, line?: number) => void;
+type Anchor = Pick<LogicAction, "id" | "title" | "evidence">;
+type Panel = { kind: "changes" } | { kind: "node"; node: Anchor } | { kind: "wire"; id: string };
+const touches = (r: SourceRef, s?: SourceRef) =>
+  s && r.file === s.file && r.line <= s.endLine && s.line <= r.endLine;
+const belongs = (id: string, key?: string) => !!key && (id === key || id.startsWith(key + "/"));
+function relation(node: LogicAction, item: BusinessChange, base: boolean) {
+  if (base) {
+    const patch = item.explanation?.patch;
+    if (patch && (belongs(patch.anchor, node.id) || patch.impacts.some((i) => i.id === node.id)))
+      return "可能影响";
+    if (item.direct.some((t) => belongs(t.id, node.id))) return "修改";
+    if (item.possible.some((t) => belongs(t.id, node.id)) || item.explanation?.parent === node.id)
+      return "可能影响";
   }
-  if(node.evidence.some(ref=>touches(ref,base?item.before:item.after)))return "修改";
+  if (node.evidence.some((ref) => touches(ref, base ? item.before : item.after))) return "修改";
 }
 // A fresh model response can rename or reorder a step. Do not rely on the
 // old array position or on a model's short identifier alone.
-function findStep(layer:LogicLayer,anchor:Anchor){
-  const byTitle=layer.nodes.filter(n=>n.title===anchor.title);
-  if(byTitle.length===1)return layer.nodes.indexOf(byTitle[0]);
-  const overlap=layer.nodes.map(n=>n.evidence.filter(ref=>anchor.evidence.some(a=>touches(ref,a))).length);
-  const stable=layer.nodes.findIndex((n,i)=>n.id===anchor.id&&overlap[i]>0);
-  if(stable>=0)return stable;
-  const max=Math.max(...overlap);
-  return max>0&&overlap.indexOf(max)===overlap.lastIndexOf(max)?overlap.indexOf(max):-1;
+function findStep(layer: LogicLayer, anchor: Anchor) {
+  const byTitle = layer.nodes.filter((n) => n.title === anchor.title);
+  if (byTitle.length === 1) return layer.nodes.indexOf(byTitle[0]);
+  const overlap = layer.nodes.map(
+    (n) => n.evidence.filter((ref) => anchor.evidence.some((a) => touches(ref, a))).length,
+  );
+  const stable = layer.nodes.findIndex((n, i) => n.id === anchor.id && overlap[i] > 0);
+  if (stable >= 0) return stable;
+  const max = Math.max(...overlap);
+  return max > 0 && overlap.indexOf(max) === overlap.lastIndexOf(max) ? overlap.indexOf(max) : -1;
 }
-function trail(atlas:LogicAtlas,names:Anchor[]){
-  let path="project";
-  const steps=[{path,title:atlas.overview?.name||"业务总览"}];
-  for(const anchor of names){
-    const i=findStep(atlas.layers[path],anchor);
-    if(i<0||!atlas.layers[path+"/"+i])break;
-    const title=atlas.layers[path].nodes[i].title;
-    path+="/"+i;
-    steps.push({path,title});
+function trail(atlas: LogicAtlas, names: Anchor[]) {
+  let path = "project";
+  const steps = [{ path, title: atlas.overview?.name || "业务总览" }];
+  for (const anchor of names) {
+    const i = findStep(atlas.layers[path], anchor);
+    if (i < 0 || !atlas.layers[path + "/" + i]) break;
+    const title = atlas.layers[path].nodes[i].title;
+    path += "/" + i;
+    steps.push({ path, title });
   }
   return steps;
 }
-function locate(atlas:LogicAtlas,path:string){
-  let prefix="project";
-  return path.split("/").slice(1).map(part=>{
-    const title=atlas.layers[prefix].nodes[Number(part)];
-    prefix+="/"+part;
-    return title;
-  });
+function locate(atlas: LogicAtlas, path: string) {
+  let prefix = "project";
+  return path
+    .split("/")
+    .slice(1)
+    .map((part) => {
+      const title = atlas.layers[prefix].nodes[Number(part)];
+      prefix += "/" + part;
+      return title;
+    });
 }
 
-function Evidence({refs,api,snapshot,jump,base}:{refs:SourceRef[];api:Api;snapshot:CanvasSnapshot;jump:Jump;base:number}){
-  const [chosen,select]=useState(0);
-  const ref=refs[chosen]??refs[0];
-  const [code,show]=useState<{key:string;text:string}>();
-  const revision=ref?.revision??base;
-  const key=JSON.stringify([ref?.file,revision]);
-  useEffect(()=>{
-    if(!ref)return;
-    let active=true;
-    const url=revision===snapshot.revision?"/file":"/evidence";
-    api(url+"?"+new URLSearchParams({revision:String(revision),file:ref.file})).then(async r=>{
-      if(!r.ok)throw Error();
-      const text=(await r.json()).current;
-      if(active)show({key,text});
-    }).catch(()=>{if(active)show({key,text:""});});
-    return ()=>{active=false;};
-  },[key,api]);
-  if(!ref)return null;
-  const lines=code?.key===key?code.text?.split(/\r?\n/):undefined;
-  const start=Math.max(0,ref.line-4);
+function Evidence({
+  refs,
+  api,
+  snapshot,
+  jump,
+  base,
+}: {
+  refs: SourceRef[];
+  api: Api;
+  snapshot: CanvasSnapshot;
+  jump: Jump;
+  base: number;
+}) {
+  const [chosen, select] = useState(0);
+  const ref = refs[chosen] ?? refs[0];
+  const [code, show] = useState<{ key: string; text: string }>();
+  const revision = ref?.revision ?? base;
+  const key = JSON.stringify([ref?.file, revision]);
+  useEffect(() => {
+    if (!ref) return;
+    let active = true;
+    const url = revision === snapshot.revision ? "/file" : "/evidence";
+    api(url + "?" + new URLSearchParams({ revision: String(revision), file: ref.file }))
+      .then(async (r) => {
+        if (!r.ok) throw Error();
+        const text = (await r.json()).current;
+        if (active) show({ key, text });
+      })
+      .catch(() => {
+        if (active) show({ key, text: "" });
+      });
+    return () => {
+      active = false;
+    };
+  }, [key, api]);
+  if (!ref) return null;
+  const lines = code?.key === key ? code.text?.split(/\r?\n/) : undefined;
+  const start = Math.max(0, ref.line - 4);
   // Keep the actual expression intact, including parentheses, negation and
   // fallbacks. A model summary may mention only one side of a compound guard.
-  const condition=lines?.[ref.line-1]?.trim();
-  const combined=condition&&/^(?:(?:else )?if|elif|while|return)\b/.test(condition)&&
+  const condition = lines?.[ref.line - 1]?.trim();
+  const combined =
+    condition &&
+    /^(?:(?:else )?if|elif|while|return)\b/.test(condition) &&
     /(?:\|\||&&|\bor\b|\band\b)/.test(condition);
-  return <>
-    <h3>实现依据 · R{revision}</h3>
-    <div className="fc-tags">{refs.map((r,i)=><button key={i} aria-pressed={r===ref}
-      onClick={()=>select(i)}>{r.file} · L{r.line}</button>)}</div>
-    {combined&&<details open><summary>组合条件 · 核对分支和例外</summary>
-      <pre>{condition.split(/(\|\||&&|\bor\b|\band\b)/).map((part,i)=>i%2?<mark key={i}>{part}</mark>:part)}</pre>
-    </details>}
-    {!lines?<p>正在读取源码…</p>:!code?.text?<p>该修订的源码暂不可用</p>:
-      <pre>{lines.slice(start,Math.min(start+22,ref.endLine+3)).map((s,i)=>
-        <span key={i} className={start+i+1>=ref.line&&start+i+1<=ref.endLine?"line":""}><i>{start+i+1}</i>{s}</span>)}</pre>}
-    {snapshot.files.some(f=>f.path===ref.file)&&<button onClick={()=>jump(ref.file,revision===snapshot.revision?ref.line:undefined)}>
-      {revision===snapshot.revision?"查看完整文件和调用":"查看当前文件与本轮差异"} →</button>}
-  </>;
+  return (
+    <>
+      <h3>实现依据 · R{revision}</h3>
+      <div className="fc-tags">
+        {refs.map((r, i) => (
+          <button key={i} aria-pressed={r === ref} onClick={() => select(i)}>
+            {r.file} · L{r.line}
+          </button>
+        ))}
+      </div>
+      {combined && (
+        <details open>
+          <summary>组合条件 · 核对分支和例外</summary>
+          <pre>
+            {condition
+              .split(/(\|\||&&|\bor\b|\band\b)/)
+              .map((part, i) => (i % 2 ? <mark key={i}>{part}</mark> : part))}
+          </pre>
+        </details>
+      )}
+      {!lines ? (
+        <p>正在读取源码…</p>
+      ) : !code?.text ? (
+        <p>该修订的源码暂不可用</p>
+      ) : (
+        <pre>
+          {lines.slice(start, Math.min(start + 22, ref.endLine + 3)).map((s, i) => (
+            <span key={i} className={start + i + 1 >= ref.line && start + i + 1 <= ref.endLine ? "line" : ""}>
+              <i>{start + i + 1}</i>
+              {s}
+            </span>
+          ))}
+        </pre>
+      )}
+      {snapshot.files.some((f) => f.path === ref.file) && (
+        <button onClick={() => jump(ref.file, revision === snapshot.revision ? ref.line : undefined)}>
+          {revision === snapshot.revision ? "查看完整文件和调用" : "查看当前文件与本轮差异"} →
+        </button>
+      )}
+    </>
+  );
 }
 
-function Change({item,jump}:{item:BusinessChange;jump:Jump}){
-  const note=item.explanation;
-  return <article className="fc-review">
-    <b>{item.fact?.summary||note?.title||item.headline}</b>
-    {item.fact&&<p>{item.fact.effect}</p>}
-    {note&&<><p>{note.what}</p><p className="fc-muted">{note.risk}</p></>}
-    {item.localReason&&<p>{item.localReason}</p>}
-    {(!!item.direct.length||!!item.possible.length)&&<details><summary>原图关联 · {item.direct.length} 处直接关联，{item.possible.length} 处可能影响</summary>
-      {[...item.direct,...item.possible].map((t,i)=><p key={i} className="fc-muted">{t.title} · {t.why}</p>)}
-    </details>}
-    <pre>{item.oldText&&<span className="removed">− {item.oldText}</span>}{item.newText&&<span className="added">+ {item.newText}</span>}</pre>
-    <button onClick={()=>jump(item.file,item.after?.line)}>{item.file}{item.after?" · L"+item.after.line:""} →</button>
-  </article>;
+function Change({ item, jump }: { item: BusinessChange; jump: Jump }) {
+  const note = item.explanation;
+  return (
+    <article className="fc-review">
+      <b>{item.fact?.summary || note?.title || item.headline}</b>
+      {item.fact && <p>{item.fact.effect}</p>}
+      {note && (
+        <>
+          <p>{note.what}</p>
+          <p className="fc-muted">{note.risk}</p>
+        </>
+      )}
+      {item.localReason && <p>{item.localReason}</p>}
+      {(!!item.direct.length || !!item.possible.length) && (
+        <details>
+          <summary>
+            原图关联 · {item.direct.length} 处直接关联，{item.possible.length} 处可能影响
+          </summary>
+          {[...item.direct, ...item.possible].map((t, i) => (
+            <p key={i} className="fc-muted">
+              {t.title} · {t.why}
+            </p>
+          ))}
+        </details>
+      )}
+      <pre>
+        {item.oldText && <span className="removed">− {item.oldText}</span>}
+        {item.newText && <span className="added">+ {item.newText}</span>}
+      </pre>
+      <button onClick={() => jump(item.file, item.after?.line)}>
+        {item.file}
+        {item.after ? " · L" + item.after.line : ""} →
+      </button>
+    </article>
+  );
 }
 
-export function BusinessCanvas({view,snapshot,api,jump,active,modelLabel}:{modelLabel?:string;view:BusinessView;snapshot:CanvasSnapshot;api:Api;jump:Jump;active:boolean}){
-  const [names,go]=useState<Anchor[]>([]);
-  const [panel,show]=useState<Panel>();
-  const [problem,fail]=useState("");
-  const [confirmClear,askClear]=useState(false);
-  const cameras=useRef(new Map<string,Camera>());
-  const {enabled,busy,changes,atlas:raw}=view;
-  const items=changes?.revision===snapshot.revision?changes.items:[];
-  const base=raw?.revision===changes?.base||view.localBase!==undefined;
-  const atlas=base&&view.localBase===undefined?changes?.additions?.reduce<LogicAtlas|undefined>((a,x)=>a&&withAddition(a,x),raw)??raw:raw;
-  const steps=atlas?trail(atlas,names):[];
-  const path=steps.at(-1)?.path??"project";
-  const layer=atlas?.layers[path];
-  const back=()=>{if(panel)show(undefined);else go(names.slice(0,Math.max(0,steps.length-2)));};
-  useEffect(()=>{
-    if(!active)return;
-    const listener=(e:KeyboardEvent)=>{if(e.key==="Escape"&&!e.defaultPrevented)back();};
-    window.addEventListener("keydown",listener);
-    return ()=>window.removeEventListener("keydown",listener);
+export function BusinessCanvas({
+  view,
+  snapshot,
+  api,
+  jump,
+  active,
+  modelLabel,
+}: {
+  modelLabel?: string;
+  view: BusinessView;
+  snapshot: CanvasSnapshot;
+  api: Api;
+  jump: Jump;
+  active: boolean;
+}) {
+  const [names, go] = useState<Anchor[]>([]);
+  const [panel, show] = useState<Panel>();
+  const [problem, fail] = useState("");
+  const [confirmClear, askClear] = useState(false);
+  const cameras = useRef(new Map<string, Camera>());
+  const { enabled, busy, changes, atlas: raw } = view;
+  const items = changes?.revision === snapshot.revision ? changes.items : [];
+  const base = raw?.revision === changes?.base || view.localBase !== undefined;
+  const atlas =
+    base && view.localBase === undefined
+      ? (changes?.additions?.reduce<LogicAtlas | undefined>((a, x) => a && withAddition(a, x), raw) ?? raw)
+      : raw;
+  const steps = atlas ? trail(atlas, names) : [];
+  const path = steps.at(-1)?.path ?? "project";
+  const layer = atlas?.layers[path];
+  const back = () => {
+    if (panel) show(undefined);
+    else go(names.slice(0, Math.max(0, steps.length - 2)));
+  };
+  useEffect(() => {
+    if (!active) return;
+    const listener = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !e.defaultPrevented) back();
+    };
+    window.addEventListener("keydown", listener);
+    return () => window.removeEventListener("keydown", listener);
   });
-  const action=async (op:string)=>{
+  const action = async (op: string) => {
     fail("");
-    try{if(!(await api("/business/"+op,"POST")).ok)throw Error();}
-    catch{fail("无法连接本地服务，请重新打开画布。");}
+    try {
+      if (!(await api("/business/" + op, "POST")).ok) throw Error();
+    } catch {
+      fail("无法连接本地服务，请重新打开画布。");
+    }
   };
-  const progress=changes?.progress;
-  const reading=changes?.status==="reading"||changes?.status==="waiting";
-  const label=busy||(reading?"正在解读改动":enabled?"智能更新已开启":"智能更新已暂停");
-  const alert=problem||view.error||view.cacheError||(changes?.status==="failed"?"改动解读未完成，仍可查看源码差异":undefined);
-  const enable=<button className="fc-primary" onClick={()=>void action("enable")}>{view.previousModel?"启用新配置":atlas?"恢复智能更新":"启用 AI 业务图"}</button>;
-  const status=<div className="fc-business-status">
-    {view.previousModel&&<span>保留上一模型的图 · 新配置为 {modelLabel}</span>}
-    {view.cachedAt&&<span title={new Date(view.cachedAt).toLocaleString()}>{view.restored?"已从本地恢复":"已保存到本地"}{view.imported?" · 2.3 历史图":""}</span>}
-    <span className={enabled?"fc-on":""}>{label}</span>
-    {progress&&items.length>0&&<span role="status">
-      {progress.total>0&&<>AI 已解读 {progress.done}/{progress.total}
-        {!!progress.active.length&&" · 本批 "+progress.active.length+" 处"}
-        {progress.phase&&" · "+reviewStages[progress.phase]}
-        {!!progress.failed.length&&" · "+progress.failed.length+" 处失败"}</>}
-      {items.length>progress.total&&(progress.total?" · ":"")+(items.length-progress.total)+" 处仅本地核对"}
-    </span>}
-    {progress?.lastBatch&&changes?.status!=="reading"&&<ReviewDetails time={progress.lastBatch}/>}
-    {enabled&&changes?.status==="failed"&&<button onClick={()=>void action("retry")}>重试未完成项</button>}
-    {view.localBase!==undefined&&<span className="fc-on">本地规则已更新 · 沿用 R{view.localBase} 结构{snapshot.indexing?" · 正在核对索引":reading?" · 等待 AI 解读":changes?.status==="done"?" · AI 已解读":""}</span>}
-    {snapshot.index&&<span title={snapshot.index.parsed.join("、")}>本地解析 {snapshot.index.parsed.length} · 复用 {snapshot.index.reused}</span>}
-    {!!view.retries&&<span>重试 {view.retries} 次</span>}
-    {view.tasks>0&&<span>已核对 {view.verified}/{view.tasks} 项 · 已读 {view.files}/{view.total} 个文件 · 建图请求 {view.rounds} 次</span>}
-    {atlas&&<span>{atlas.partial?"部分业务图":"业务图"} R{atlas.revision} · 当前 R{snapshot.revision}</span>}
-    {enabled?<><button onClick={()=>void action("pause")}>暂停 AI</button>
-      {atlas&&!busy&&<button onClick={()=>void action("review")}>重新核对</button>}
-      {atlas&&!busy&&!!view.deferred&&<>
-        <button onClick={()=>void action("next")}>再展开一层 · {view.deferred}</button>
-        <button title="逐层调用模型，可能消耗较多额度" onClick={()=>void action("all")}>深入核对全部</button>
-      </>}</>:atlas&&!snapshot.indexing&&enable}
-    {view.cachedAt&&!snapshot.indexing&&(confirmClear?<><button onClick={()=>{askClear(false);void action("clear");}}>确认清除本地图和项目索引并暂停 AI</button>
-      <button onClick={()=>askClear(false)}>取消</button></>:<button onClick={()=>askClear(true)}>清除本地图</button>)}
-  </div>;
-  const notice=<>{alert&&<div role="alert">{alert}</div>}
-    {!!view.gaps?.length&&<details className="fc-gaps"><summary>待核对 · {view.gaps.length}</summary>{view.gaps.map((g,i)=><p key={i}>{g}</p>)}</details>}</>;
-  if(!atlas||!layer)return <>
-    {(enabled||view.tasks>0)&&status}{notice}
-    {items.length>0&&<button className="fc-summary" data-hot="true" onClick={()=>jump(items[0].file,items[0].after?.line)}>
-      业务变化 · {items.length}　{items[0].headline} →</button>}
-    <section className="fc-intro">
-      <small>FLOWCARTO　/　{snapshot.project}</small>
-      <h2>{enabled?"正在提炼业务流程":"从业务流程读到实现代码"}</h2>
-      {enabled?<><p>总图生成后即可下钻。核心分支逐步显示，可按需继续深入。</p>
-        {snapshot.files.filter(f=>f.change).map(f=><button key={f.path} onClick={()=>jump(f.path)}>{f.change} · {f.path} →</button>)}</>:
-        <><p>使用「{modelLabel}」分析项目内的 Python、JS、TS 源码和相关项目说明。图中的流程、条件和结果可以点开查看依据。</p>
-        <p>仅在信任此项目时启用。业务图和源码快照会保存在本机。启用后，保存代码或重开时检测到改动会自动提交相关片段给所选模型，可能产生费用。暂停 AI 后重开仍保持暂停。</p>{enable}</>}
-    </section></>;
-  if(!cameras.current.has(path))cameras.current.set(path,{x:0,y:0,zoom:1,...(path==="project"?{projectSlots:new Map()}: {})});
-  const marks=layer.nodes.map(node=>{
-    const linked=items.filter(item=>relation(node,item,base));
-    const direct=linked.filter(item=>relation(node,item,base)==="修改");
-    return {linked,direct};
-  });
-  const graph:LogicLayer={...layer,nodes:layer.nodes.map((n,i)=>{
-    const note=marks[i].direct.find(c=>c.explanation)?.explanation;
-    return base&&note&&path==="project"&&view.localBase===undefined?{...n,rule:note.what}:n;
-  })};
-  const selected=panel?.kind==="node"?layer.nodes[findStep(layer,panel.node)]:undefined;
-  const wire=panel?.kind==="wire"?layer.edges.find(e=>wireKey(layer,e)===panel.id):undefined;
-  const linked=selected?marks[layer.nodes.indexOf(selected)].linked:wire?
-    items.filter(i=>wire.evidence.some(r=>touches(r,base?i.before:i.after))):[];
-  const weight=(r:SourceRef)=>linked.some(i=>touches(r,base?i.before:i.after))?1:0;
-  const refs=[...selected?.evidence??wire?.evidence??[]].sort((a,b)=>weight(b)-weight(a));
-  const select=(i:number)=>{
-    const node=layer.nodes[i];
-    if(atlas.layers[path+"/"+i]){go([...locate(atlas,path),node]);show(undefined);}
-    else show({kind:"node",node});
-  };
-  const outdated=items.length>0&&snapshot.revision!==atlas.revision;
-  const changed=items.find(i=>i.explanation)?.explanation;
-  return <>
-    <nav>
-      {steps.map((step,i)=><button key={step.path} onClick={()=>{go(names.slice(0,i));show(undefined);}}>{i?" / ":""}{step.title}</button>)}
-      <button className="fc-count" data-hot={!!items.length} onClick={()=>show({kind:"changes"})}>业务变化 · {items.length}</button>
-    </nav>
-    {status}{notice}
-    <button className="fc-summary" data-hot={!!items.length} onClick={()=>show({kind:"changes"})}>
-      {view.localBase!==undefined&&<b>规则变化 · </b>}{outdated&&<b>最新变化 · 图中条件仍为 R{atlas.revision}　</b>}{items.length?items[0].fact?.summary||changed?.what||items[0].headline:path==="project"?atlas.overview?.purpose:layer.title}
+  const progress = changes?.progress;
+  const reading = changes?.status === "reading" || changes?.status === "waiting";
+  const label = busy || (reading ? "正在解读改动" : enabled ? "智能更新已开启" : "智能更新已暂停");
+  const alert =
+    problem ||
+    view.error ||
+    view.cacheError ||
+    (changes?.status === "failed" ? "改动解读未完成，仍可查看源码差异" : undefined);
+  const enable = (
+    <button className="fc-primary" onClick={() => void action("enable")}>
+      {view.previousModel ? "启用新配置" : atlas ? "恢复智能更新" : "启用 AI 业务图"}
     </button>
-    <div className="fc-body">
-      <LogicPlot key={path} camera={cameras.current.get(path)!} partial={!!atlas.partial} path={path} layer={graph}
-        selected={selected?.id??(panel?.kind==="wire"?panel.id:undefined)} childrenAt={i=>!!atlas.layers[path+"/"+i]} onContext={()=>{}}
-        hasChange={n=>"id" in n?!!marks[graph.nodes.indexOf(n)]?.direct.length:items.some(i=>n.evidence.some(r=>touches(r,base?i.before:i.after)))}
-        affected={n=>{const m=marks[graph.nodes.indexOf(n)];return !!m?.linked.length&&!m.direct.length;}}
-        changeSummary={n=>marks[graph.nodes.indexOf(n)]?.direct.find(i=>i.fact)?.fact?.summary}
-        changeLabel={n=>marks[graph.nodes.indexOf(n)]?.direct.length?"有改动":"可能影响"}
-        onNode={select} onWire={i=>show({kind:"wire",id:wireKey(layer,layer.edges[i])})}/>
-      {panel&&<aside>
-        <div className="fc-head"><strong>{panel.kind==="changes"?"业务变化 · 对比首次业务图":wire?"交接条件":"业务规则"}</strong>
-          <button aria-label="关闭详情" onClick={()=>show(undefined)}>×</button></div>
-        <div className="fc-details" key={JSON.stringify([panel,path,atlas.generation])}>
-          {panel.kind==="changes"?<>
-            {!items.length&&<p>尚无业务改动。保存项目源码后会自动核对。</p>}
-            {changes?.incomplete&&<p>索引不完整，部分改动待核对。</p>}
-            {items.map(item=>{
-              const match=Object.entries(atlas.layers).flatMap(([p,l])=>l.nodes
-                .filter(n=>relation(n,item,base)==="修改")
-                .map(n=>({p,n,rank:p.length+(n.evidence[0]&&touches(n.evidence[0],base?item.before:item.after)?100:0)+
-                  (l.edges.filter(e=>l.nodes[e.from]===n).length>1?1:0)}))).sort((a,b)=>b.rank-a.rank)[0];
-              return <div key={item.key}>{match?.n&&<button onClick={()=>{go(locate(atlas,match.p));show({kind:"node",node:match.n!});}}>
-                定位流程 · {match.n.title} →</button>}<Change item={item} jump={jump}/></div>;
-            })}
-          </>:selected||wire?<>
-            <div className="fc-title">{selected?.title??wire?.label}</div>
-            {wire&&<p>{layer.nodes[wire.from].title} → {layer.nodes[wire.to].title}</p>}
-            <p>{wire&&linked.length?"原交接条件 · R"+(view.localBase??atlas.revision)+"　":
-              atlas.revision!==snapshot.revision?"图中规则 · R"+atlas.revision+"　":""}{selected?.rule??wire?.when}</p>
-            {wire&&!!linked.length&&<h3>引用的源码有改动 · 需核对该条件</h3>}
-            {selected?.pending&&<p>{selected.pending}</p>}
-            {linked.map(item=><Change key={item.key} item={item} jump={jump}/>)}
-            <Evidence refs={refs} api={api} snapshot={snapshot} jump={jump} base={atlas.revision}/>
-          </>:<p>业务图已经更新，请重新选择节点。</p>}
-        </div>
-      </aside>}
+  );
+  const status = (
+    <div className="fc-business-status">
+      {view.previousModel && <span>保留上一模型的图 · 新配置为 {modelLabel}</span>}
+      {view.cachedAt && (
+        <span title={new Date(view.cachedAt).toLocaleString()}>
+          {view.restored ? "已从本地恢复" : "已保存到本地"}
+          {view.imported ? " · 2.3 历史图" : ""}
+        </span>
+      )}
+      <span className={enabled ? "fc-on" : ""}>{label}</span>
+      {progress && items.length > 0 && (
+        <span role="status">
+          {progress.total > 0 && (
+            <>
+              AI 已解读 {progress.done}/{progress.total}
+              {!!progress.active.length && " · 本批 " + progress.active.length + " 处"}
+              {progress.phase && " · " + reviewStages[progress.phase]}
+              {!!progress.failed.length && " · " + progress.failed.length + " 处失败"}
+            </>
+          )}
+          {items.length > progress.total &&
+            (progress.total ? " · " : "") + (items.length - progress.total) + " 处仅本地核对"}
+        </span>
+      )}
+      {progress?.lastBatch && changes?.status !== "reading" && <ReviewDetails time={progress.lastBatch} />}
+      {enabled && changes?.status === "failed" && (
+        <button onClick={() => void action("retry")}>重试未完成项</button>
+      )}
+      {view.localBase !== undefined && (
+        <span className="fc-on">
+          本地规则已更新 · 沿用 R{view.localBase} 结构
+          {snapshot.indexing
+            ? " · 正在核对索引"
+            : reading
+              ? " · 等待 AI 解读"
+              : changes?.status === "done"
+                ? " · AI 已解读"
+                : ""}
+        </span>
+      )}
+      {snapshot.index && (
+        <span title={snapshot.index.parsed.join("、")}>
+          本地解析 {snapshot.index.parsed.length} · 复用 {snapshot.index.reused}
+        </span>
+      )}
+      {!!view.retries && <span>重试 {view.retries} 次</span>}
+      {view.tasks > 0 && (
+        <span>
+          已核对 {view.verified}/{view.tasks} 项 · 已读 {view.files}/{view.total} 个文件 · 建图请求 {view.rounds}{" "}
+          次
+        </span>
+      )}
+      {atlas && (
+        <span>
+          {atlas.partial ? "部分业务图" : "业务图"} R{atlas.revision} · 当前 R{snapshot.revision}
+        </span>
+      )}
+      {enabled ? (
+        <>
+          <button onClick={() => void action("pause")}>暂停 AI</button>
+          {atlas && !busy && <button onClick={() => void action("review")}>重新核对</button>}
+          {atlas && !busy && !!view.deferred && (
+            <>
+              <button onClick={() => void action("next")}>再展开一层 · {view.deferred}</button>
+              <button title="逐层调用模型，可能消耗较多额度" onClick={() => void action("all")}>
+                深入核对全部
+              </button>
+            </>
+          )}
+        </>
+      ) : (
+        atlas && !snapshot.indexing && enable
+      )}
+      {view.cachedAt &&
+        !snapshot.indexing &&
+        (confirmClear ? (
+          <>
+            <button
+              onClick={() => {
+                askClear(false);
+                void action("clear");
+              }}
+            >
+              确认清除本地图和项目索引并暂停 AI
+            </button>
+            <button onClick={() => askClear(false)}>取消</button>
+          </>
+        ) : (
+          <button onClick={() => askClear(true)}>清除本地图</button>
+        ))}
     </div>
-    <footer>点击节点下钻 · 连线查看交接条件 · Esc 返回上一级</footer>
-  </>;
+  );
+  const notice = (
+    <>
+      {alert && <div role="alert">{alert}</div>}
+      {!!view.gaps?.length && (
+        <details className="fc-gaps">
+          <summary>待核对 · {view.gaps.length}</summary>
+          {view.gaps.map((g, i) => (
+            <p key={i}>{g}</p>
+          ))}
+        </details>
+      )}
+    </>
+  );
+  if (!atlas || !layer)
+    return (
+      <>
+        {(enabled || view.tasks > 0) && status}
+        {notice}
+        {items.length > 0 && (
+          <button className="fc-summary" data-hot="true" onClick={() => jump(items[0].file, items[0].after?.line)}>
+            业务变化 · {items.length}　{items[0].headline} →
+          </button>
+        )}
+        <section className="fc-intro">
+          <small>FLOWCARTO　/　{snapshot.project}</small>
+          <h2>{enabled ? "正在提炼业务流程" : "从业务流程读到实现代码"}</h2>
+          {enabled ? (
+            <>
+              <p>总图生成后即可下钻。核心分支逐步显示，可按需继续深入。</p>
+              {snapshot.files
+                .filter((f) => f.change)
+                .map((f) => (
+                  <button key={f.path} onClick={() => jump(f.path)}>
+                    {f.change} · {f.path} →
+                  </button>
+                ))}
+            </>
+          ) : (
+            <>
+              <p>
+                使用「{modelLabel}」分析项目内的 Python、JS、TS
+                源码和相关项目说明。图中的流程、条件和结果可以点开查看依据。
+              </p>
+              <p>
+                仅在信任此项目时启用。业务图和源码快照会保存在本机。启用后，保存代码或重开时检测到改动会自动提交相关片段给所选模型，可能产生费用。暂停
+                AI 后重开仍保持暂停。
+              </p>
+              {enable}
+            </>
+          )}
+        </section>
+      </>
+    );
+  if (!cameras.current.has(path))
+    cameras.current.set(path, { x: 0, y: 0, zoom: 1, ...(path === "project" ? { projectSlots: new Map() } : {}) });
+  const marks = layer.nodes.map((node) => {
+    const linked = items.filter((item) => relation(node, item, base));
+    const direct = linked.filter((item) => relation(node, item, base) === "修改");
+    return { linked, direct };
+  });
+  const graph: LogicLayer = {
+    ...layer,
+    nodes: layer.nodes.map((n, i) => {
+      const note = marks[i].direct.find((c) => c.explanation)?.explanation;
+      return base && note && path === "project" && view.localBase === undefined ? { ...n, rule: note.what } : n;
+    }),
+  };
+  const selected = panel?.kind === "node" ? layer.nodes[findStep(layer, panel.node)] : undefined;
+  const wire = panel?.kind === "wire" ? layer.edges.find((e) => wireKey(layer, e) === panel.id) : undefined;
+  const linked = selected
+    ? marks[layer.nodes.indexOf(selected)].linked
+    : wire
+      ? items.filter((i) => wire.evidence.some((r) => touches(r, base ? i.before : i.after)))
+      : [];
+  const weight = (r: SourceRef) => (linked.some((i) => touches(r, base ? i.before : i.after)) ? 1 : 0);
+  const refs = [...(selected?.evidence ?? wire?.evidence ?? [])].sort((a, b) => weight(b) - weight(a));
+  const select = (i: number) => {
+    const node = layer.nodes[i];
+    if (atlas.layers[path + "/" + i]) {
+      go([...locate(atlas, path), node]);
+      show(undefined);
+    } else show({ kind: "node", node });
+  };
+  const outdated = items.length > 0 && snapshot.revision !== atlas.revision;
+  const changed = items.find((i) => i.explanation)?.explanation;
+  return (
+    <>
+      <nav>
+        {steps.map((step, i) => (
+          <button
+            key={step.path}
+            onClick={() => {
+              go(names.slice(0, i));
+              show(undefined);
+            }}
+          >
+            {i ? " / " : ""}
+            {step.title}
+          </button>
+        ))}
+        <button className="fc-count" data-hot={!!items.length} onClick={() => show({ kind: "changes" })}>
+          业务变化 · {items.length}
+        </button>
+      </nav>
+      {status}
+      {notice}
+      <button className="fc-summary" data-hot={!!items.length} onClick={() => show({ kind: "changes" })}>
+        {view.localBase !== undefined && <b>规则变化 · </b>}
+        {outdated && <b>最新变化 · 图中条件仍为 R{atlas.revision}　</b>}
+        {items.length
+          ? items[0].fact?.summary || changed?.what || items[0].headline
+          : path === "project"
+            ? atlas.overview?.purpose
+            : layer.title}
+      </button>
+      <div className="fc-body">
+        <LogicPlot
+          key={path}
+          camera={cameras.current.get(path)!}
+          partial={!!atlas.partial}
+          path={path}
+          layer={graph}
+          selected={selected?.id ?? (panel?.kind === "wire" ? panel.id : undefined)}
+          childrenAt={(i) => !!atlas.layers[path + "/" + i]}
+          onContext={() => {}}
+          hasChange={(n) =>
+            "id" in n
+              ? !!marks[graph.nodes.indexOf(n)]?.direct.length
+              : items.some((i) => n.evidence.some((r) => touches(r, base ? i.before : i.after)))
+          }
+          affected={(n) => {
+            const m = marks[graph.nodes.indexOf(n)];
+            return !!m?.linked.length && !m.direct.length;
+          }}
+          changeSummary={(n) => marks[graph.nodes.indexOf(n)]?.direct.find((i) => i.fact)?.fact?.summary}
+          changeLabel={(n) => (marks[graph.nodes.indexOf(n)]?.direct.length ? "有改动" : "可能影响")}
+          onNode={select}
+          onWire={(i) => show({ kind: "wire", id: wireKey(layer, layer.edges[i]) })}
+        />
+        {panel && (
+          <aside>
+            <div className="fc-head">
+              <strong>
+                {panel.kind === "changes" ? "业务变化 · 对比首次业务图" : wire ? "交接条件" : "业务规则"}
+              </strong>
+              <button aria-label="关闭详情" onClick={() => show(undefined)}>
+                ×
+              </button>
+            </div>
+            <div className="fc-details" key={JSON.stringify([panel, path, atlas.generation])}>
+              {panel.kind === "changes" ? (
+                <>
+                  {!items.length && <p>尚无业务改动。保存项目源码后会自动核对。</p>}
+                  {changes?.incomplete && <p>索引不完整，部分改动待核对。</p>}
+                  {items.map((item) => {
+                    const match = Object.entries(atlas.layers)
+                      .flatMap(([p, l]) =>
+                        l.nodes
+                          .filter((n) => relation(n, item, base) === "修改")
+                          .map((n) => ({
+                            p,
+                            n,
+                            rank:
+                              p.length +
+                              (n.evidence[0] && touches(n.evidence[0], base ? item.before : item.after)
+                                ? 100
+                                : 0) +
+                              (l.edges.filter((e) => l.nodes[e.from] === n).length > 1 ? 1 : 0),
+                          })),
+                      )
+                      .sort((a, b) => b.rank - a.rank)[0];
+                    return (
+                      <div key={item.key}>
+                        {match?.n && (
+                          <button
+                            onClick={() => {
+                              go(locate(atlas, match.p));
+                              show({ kind: "node", node: match.n! });
+                            }}
+                          >
+                            定位流程 · {match.n.title} →
+                          </button>
+                        )}
+                        <Change item={item} jump={jump} />
+                      </div>
+                    );
+                  })}
+                </>
+              ) : selected || wire ? (
+                <>
+                  <div className="fc-title">{selected?.title ?? wire?.label}</div>
+                  {wire && (
+                    <p>
+                      {layer.nodes[wire.from].title} → {layer.nodes[wire.to].title}
+                    </p>
+                  )}
+                  <p>
+                    {wire && linked.length
+                      ? "原交接条件 · R" + (view.localBase ?? atlas.revision) + "　"
+                      : atlas.revision !== snapshot.revision
+                        ? "图中规则 · R" + atlas.revision + "　"
+                        : ""}
+                    {selected?.rule ?? wire?.when}
+                  </p>
+                  {wire && !!linked.length && <h3>引用的源码有改动 · 需核对该条件</h3>}
+                  {selected?.pending && <p>{selected.pending}</p>}
+                  {linked.map((item) => (
+                    <Change key={item.key} item={item} jump={jump} />
+                  ))}
+                  <Evidence refs={refs} api={api} snapshot={snapshot} jump={jump} base={atlas.revision} />
+                </>
+              ) : (
+                <p>业务图已经更新，请重新选择节点。</p>
+              )}
+            </div>
+          </aside>
+        )}
+      </div>
+      <footer>点击节点下钻 · 连线查看交接条件 · Esc 返回上一级</footer>
+    </>
+  );
 }

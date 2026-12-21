@@ -12,7 +12,11 @@ export function gitIdentityLabel(identity: RevisionGitIdentity | undefined, opti
   return head + " · 有未提交改动";
 }
 
-export function revisionIdentityLabel(identity: RevisionGitIdentity | undefined, revisionId: number, capturedAt: number) {
+export function revisionIdentityLabel(
+  identity: RevisionGitIdentity | undefined,
+  revisionId: number,
+  capturedAt: number,
+) {
   const stamp = new Date(capturedAt).toLocaleString();
   return `${gitIdentityLabel(identity)} · R${revisionId} · ${stamp}`;
 }
@@ -34,6 +38,10 @@ export function workspaceHeadLabel(identity: RevisionGitIdentity | undefined) {
   return gitIdentityLabel(identity, { withDirty: true });
 }
 
-export function snapshotDiffLabel(identity: RevisionGitIdentity | undefined, revisionId: number, capturedAt: number) {
+export function snapshotDiffLabel(
+  identity: RevisionGitIdentity | undefined,
+  revisionId: number,
+  capturedAt: number,
+) {
   return revisionIdentityLabel(identity, revisionId, capturedAt);
 }

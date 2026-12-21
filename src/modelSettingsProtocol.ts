@@ -29,11 +29,29 @@ export type ModelSettingsMessage =
   | { type: "pythonSettingsSave"; request: number; path: string };
 
 export type ModelSettingsReply =
-  | { type: "modelSettingsState"; backend: AnalysisBackend; address: string; model: string; hasKey: boolean;
-      cliPath: string; cliModel: string; cliProvider?: CliProvider; trusted: boolean; pythonPath: string; keyStorage?:"windows"|"session"; warning?:string }
+  | {
+      type: "modelSettingsState";
+      backend: AnalysisBackend;
+      address: string;
+      model: string;
+      hasKey: boolean;
+      cliPath: string;
+      cliModel: string;
+      cliProvider?: CliProvider;
+      trusted: boolean;
+      pythonPath: string;
+      keyStorage?: "windows" | "session";
+      warning?: string;
+    }
   | { type: "modelSettingsProgress"; request: number; progress: ModelProgress }
-  | { type: "modelSettingsResult"; request: number; ok: boolean; message: string; progress?: ModelProgress;
-      cliModelRejected?: boolean }
+  | {
+      type: "modelSettingsResult";
+      request: number;
+      ok: boolean;
+      message: string;
+      progress?: ModelProgress;
+      cliModelRejected?: boolean;
+    }
   | { type: "cliSettingsCandidates"; request: number; trusted: boolean; candidates: CliCandidate[] }
   | ({ type: "cliSettingsModels"; request: number } & CliModelCatalog)
   | { type: "cliSettingsBrowsed"; request: number; path?: string; provider?: CliProvider }

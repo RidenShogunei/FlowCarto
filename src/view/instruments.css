@@ -1,74 +1,244 @@
 /* Theme tokens are scoped to this workbench's isolated VS Code webview. */
 :root[data-workbench-theme] {
-  color-scheme:dark;
-  --paper:var(--base);--surface:color-mix(in srgb,var(--base),#93b3cb 7%);
-  --surface-raised:color-mix(in srgb,var(--base),#c2d7ea 13%);
-  --ink:#f1f6ff;--text:#d0dae9;--muted:#97a8bd;
-  --rule:#9cb8d325;--strong-rule:#a8c7ed42;
-  --accent:var(--a);--accent-hi:color-mix(in srgb,var(--a),white 32%);--accent-text:#081220;
-  --accent-well:color-mix(in srgb,var(--a) 10%,var(--surface));
-  --changed-wire:#73e4b2;--caution:#ffd079;--removed:#ff908c;
-  --focus:2px solid var(--a);--shadow:#0007;
-  --grad:linear-gradient(115deg,var(--a),var(--b) 58%,var(--c));
-  --mono:"Cascadia Mono",Consolas,monospace;
+  color-scheme: dark;
+  --paper: var(--base);
+  --surface: color-mix(in srgb, var(--base), #93b3cb 7%);
+  --surface-raised: color-mix(in srgb, var(--base), #c2d7ea 13%);
+  --ink: #f1f6ff;
+  --text: #d0dae9;
+  --muted: #97a8bd;
+  --rule: #9cb8d325;
+  --strong-rule: #a8c7ed42;
+  --accent: var(--a);
+  --accent-hi: color-mix(in srgb, var(--a), white 32%);
+  --accent-text: #081220;
+  --accent-well: color-mix(in srgb, var(--a) 10%, var(--surface));
+  --changed-wire: #73e4b2;
+  --caution: #ffd079;
+  --removed: #ff908c;
+  --focus: 2px solid var(--a);
+  --shadow: #0007;
+  --grad: linear-gradient(115deg, var(--a), var(--b) 58%, var(--c));
+  --mono: "Cascadia Mono", Consolas, monospace;
 }
-body:is(.vscode-light,.vscode-high-contrast-light){color-scheme:dark}
-body:is(.vscode-high-contrast,.vscode-high-contrast-light){
-  --rule:var(--vscode-contrastBorder,#888);--strong-rule:var(--ink);--muted:#c7d1e0
+body:is(.vscode-light, .vscode-high-contrast-light) {
+  color-scheme: dark;
 }
-.workspace-shell .workspace-header {min-height:46px;gap:12px;padding:6px 16px;background:var(--surface);position:relative;z-index:12}
-.workspace-shell .workspace-project {color:var(--ink);font-size:13px;letter-spacing:.01em}
-.workspace-project svg,.pl-meta svg {color:var(--accent)}
-.workspace-shell .workspace-revisions {flex-wrap:nowrap}
-.workspace-revisions select {width:auto;max-width:32vw;font:12px var(--mono)}
-.workspace-shell :is(select,.control),.standalone-settings .control {font-size:12px;border-color:var(--rule);border-radius:6px}
-.workspace-shell .control.primary,.standalone-settings .control.primary {background:var(--accent);color:var(--accent-text);font-weight:600;border:0;padding:5px 13px}
-.workspace-shell .control.primary:hover:not(:disabled),.standalone-settings .control.primary:hover:not(:disabled) {background:var(--accent-hi)}
-.pl-theme {position:relative;font-size:12px;justify-self:end;white-space:nowrap}
-.pl-theme summary,.pl-theme button {display:flex;gap:8px;align-items:center;border:1px solid var(--rule);
-  height:30px;padding:0 9px;border-radius:6px;color:var(--ink);cursor:pointer;background:var(--surface)}
-.pl-theme summary:hover,.pl-theme button:hover {background:var(--surface-raised)}
-.pl-theme i {display:block;width:14px;height:14px;background:var(--grad);border-radius:50%;box-shadow:inset 0 0 0 1px #ffffff40}
-.pl-theme div {position:absolute;top:36px;right:0;padding:6px;background:var(--surface);z-index:8;
-  border:1px solid var(--strong-rule);box-shadow:0 12px 48px #0008;border-radius:10px;max-height:65vh;overflow:auto}
-.pl-theme button {width:170px;border:0;height:35px;gap:12px}
-.pl-theme button i {width:35px;height:14px;border-radius:4px}
-.pl-theme button[aria-pressed=true] {color:var(--a);background:var(--accent-well)}
-.pl-theme button svg {margin-left:auto}
-.workspace-shell .workspace-architecture {padding:0 16px 10px}
-.es-root {background:var(--paper);color:var(--text)}
-.es-root nav button[aria-current] {background:var(--accent-well);color:var(--accent)}
-.es-root nav button:hover,.es-root .es-diff:hover {background:var(--surface-raised)}
-@media (min-width:1001px){
-  .editor-workbench .workspace-header{grid-template-columns:minmax(0,1fr) minmax(0,auto) auto}
-  .editor-workbench .workspace-revisions {grid-column:2;grid-row:1}
+body:is(.vscode-high-contrast, .vscode-high-contrast-light) {
+  --rule: var(--vscode-contrastBorder, #888);
+  --strong-rule: var(--ink);
+  --muted: #c7d1e0;
 }
-@media(max-width:1000px){
-  .editor-workbench .workspace-header{grid-template-columns:minmax(0,1fr) auto;gap:5px}
-  .editor-workbench .workspace-revisions {grid-column:1 / -1;grid-row:2;padding:0;justify-content:start}
-  .workspace-revisions select {flex:1;max-width:100%}
+.workspace-shell .workspace-header {
+  min-height: 46px;
+  gap: 12px;
+  padding: 6px 16px;
+  background: var(--surface);
+  position: relative;
+  z-index: 12;
 }
-.sidebar-workbench .workspace-project {grid-column:1;grid-row:1}
-.sidebar-workbench .pl-theme {grid-column:2;grid-row:1}
-.sidebar-workbench .sidebar-open {grid-row:2;grid-column:1/-1}
-@media(max-width:700px){
-  .workspace-shell :is(.workspace-header,.workspace-architecture) {padding-inline:9px}
-  .workspace-shell .workspace-header {gap:4px}
-  .workspace-shell .workspace-project {font-size:12px}
-  .pl-theme summary {gap:4px;padding-inline:6px}
+.workspace-shell .workspace-project {
+  color: var(--ink);
+  font-size: 13px;
+  letter-spacing: 0.01em;
+}
+.workspace-project svg,
+.pl-meta svg {
+  color: var(--accent);
+}
+.workspace-shell .workspace-revisions {
+  flex-wrap: nowrap;
+}
+.workspace-revisions select {
+  width: auto;
+  max-width: 32vw;
+  font: 12px var(--mono);
+}
+.workspace-shell :is(select, .control),
+.standalone-settings .control {
+  font-size: 12px;
+  border-color: var(--rule);
+  border-radius: 6px;
+}
+.workspace-shell .control.primary,
+.standalone-settings .control.primary {
+  background: var(--accent);
+  color: var(--accent-text);
+  font-weight: 600;
+  border: 0;
+  padding: 5px 13px;
+}
+.workspace-shell .control.primary:hover:not(:disabled),
+.standalone-settings .control.primary:hover:not(:disabled) {
+  background: var(--accent-hi);
+}
+.pl-theme {
+  position: relative;
+  font-size: 12px;
+  justify-self: end;
+  white-space: nowrap;
+}
+.pl-theme summary,
+.pl-theme button {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  border: 1px solid var(--rule);
+  height: 30px;
+  padding: 0 9px;
+  border-radius: 6px;
+  color: var(--ink);
+  cursor: pointer;
+  background: var(--surface);
+}
+.pl-theme summary:hover,
+.pl-theme button:hover {
+  background: var(--surface-raised);
+}
+.pl-theme i {
+  display: block;
+  width: 14px;
+  height: 14px;
+  background: var(--grad);
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px #ffffff40;
+}
+.pl-theme div {
+  position: absolute;
+  top: 36px;
+  right: 0;
+  padding: 6px;
+  background: var(--surface);
+  z-index: 8;
+  border: 1px solid var(--strong-rule);
+  box-shadow: 0 12px 48px #0008;
+  border-radius: 10px;
+  max-height: 65vh;
+  overflow: auto;
+}
+.pl-theme button {
+  width: 170px;
+  border: 0;
+  height: 35px;
+  gap: 12px;
+}
+.pl-theme button i {
+  width: 35px;
+  height: 14px;
+  border-radius: 4px;
+}
+.pl-theme button[aria-pressed="true"] {
+  color: var(--a);
+  background: var(--accent-well);
+}
+.pl-theme button svg {
+  margin-left: auto;
+}
+.workspace-shell .workspace-architecture {
+  padding: 0 16px 10px;
+}
+.es-root {
+  background: var(--paper);
+  color: var(--text);
+}
+.es-root nav button[aria-current] {
+  background: var(--accent-well);
+  color: var(--accent);
+}
+.es-root nav button:hover,
+.es-root .es-diff:hover {
+  background: var(--surface-raised);
+}
+@media (min-width: 1001px) {
+  .editor-workbench .workspace-header {
+    grid-template-columns: minmax(0, 1fr) minmax(0, auto) auto;
+  }
+  .editor-workbench .workspace-revisions {
+    grid-column: 2;
+    grid-row: 1;
+  }
+}
+@media (max-width: 1000px) {
+  .editor-workbench .workspace-header {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 5px;
+  }
+  .editor-workbench .workspace-revisions {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    padding: 0;
+    justify-content: start;
+  }
+  .workspace-revisions select {
+    flex: 1;
+    max-width: 100%;
+  }
+}
+.sidebar-workbench .workspace-project {
+  grid-column: 1;
+  grid-row: 1;
+}
+.sidebar-workbench .pl-theme {
+  grid-column: 2;
+  grid-row: 1;
+}
+.sidebar-workbench .sidebar-open {
+  grid-row: 2;
+  grid-column: 1/-1;
+}
+@media (max-width: 700px) {
+  .workspace-shell :is(.workspace-header, .workspace-architecture) {
+    padding-inline: 9px;
+  }
+  .workspace-shell .workspace-header {
+    gap: 4px;
+  }
+  .workspace-shell .workspace-project {
+    font-size: 12px;
+  }
+  .pl-theme summary {
+    gap: 4px;
+    padding-inline: 6px;
+  }
 }
 /* Keep the previous panel as the moving shell. Adjacent components have the
    same transition names in both layers and travel into their context slots. */
-:root {view-transition-name:none}
-::view-transition-group(*){animation-duration:.36s;animation-timing-function:cubic-bezier(.2,.75,.21,1)}
-::view-transition-new(*),::view-transition-old(*){height:100%;width:100%;animation-duration:.24s}
-::view-transition-old(*){animation-duration:.16s}
-::view-transition-new(*):only-child {animation:reveal-part .34s cubic-bezier(.19,.86,.22,1) both}
-::view-transition-old(*):only-child {animation:reveal-part .19s ease-in reverse both}
-@keyframes reveal-part {
-  from {opacity:0;transform:translateY(8px) scale(.84)}
-  to {opacity:1;transform:none}
+:root {
+  view-transition-name: none;
 }
-@media(prefers-reduced-motion:reduce){
-  .workspace-shell * {animation:none!important;transition:none!important;scroll-behavior:auto!important}
+::view-transition-group(*) {
+  animation-duration: 0.36s;
+  animation-timing-function: cubic-bezier(0.2, 0.75, 0.21, 1);
+}
+::view-transition-new(*),
+::view-transition-old(*) {
+  height: 100%;
+  width: 100%;
+  animation-duration: 0.24s;
+}
+::view-transition-old(*) {
+  animation-duration: 0.16s;
+}
+::view-transition-new(*):only-child {
+  animation: reveal-part 0.34s cubic-bezier(0.19, 0.86, 0.22, 1) both;
+}
+::view-transition-old(*):only-child {
+  animation: reveal-part 0.19s ease-in reverse both;
+}
+@keyframes reveal-part {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.84);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .workspace-shell * {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
 }

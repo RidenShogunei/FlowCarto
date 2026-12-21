@@ -1,82 +1,93 @@
 import assert from "node:assert/strict";
-import {execFileSync,spawn} from "node:child_process";
-import {once} from "node:events";
-import {cp,mkdtemp,readFile,rm,writeFile} from "node:fs/promises";
-import {tmpdir} from "node:os";
-import {join} from "node:path";
+import { execFileSync, spawn } from "node:child_process";
+import { once } from "node:events";
+import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 
-test("packaged live canvas follows saved files and keeps its original snapshot", {timeout:180_000}, async t=>{
-  const temp=await mkdtemp(join(tmpdir(),"flowcarto-canvas-"));
-  const project=join(temp,"实时 shop");
-  const folder=join(project,"checkout");
-  let child;
-  t.after(async()=>{
-    if(child&&child.exitCode===null&&child.signalCode===null){
-      const exited=once(child,"exit");
-      child.kill();
-      await exited;
+test(
+  "packaged live canvas follows saved files and keeps its original snapshot",
+  { timeout: 180_000 },
+  async (t) => {
+    const temp = await mkdtemp(join(tmpdir(), "flowcarto-canvas-"));
+    const project = join(temp, "实时 shop");
+    const folder = join(project, "checkout");
+    let child;
+    t.after(async () => {
+      if (child && child.exitCode === null && child.signalCode === null) {
+        const exited = once(child, "exit");
+        child.kill();
+        await exited;
+      }
+      await rm(temp, { recursive: true, force: true });
+    });
+    execFileSync(process.execPath, ["scripts/package-codex.mjs", temp]);
+    // The canvas icon is bundled and must not rely on the marketplace folder layout.
+    await rm(join(temp, "plugins/flowcarto/flowcarto.png"));
+    await cp("examples/checkout", folder, { recursive: true });
+    await writeFile(join(project, ".env"), "DEMO=true");
+    const script = join(temp, "plugins/flowcarto/skills/flowcarto/scripts/canvas.cjs");
+    child = spawn(process.execPath, [script, project], {
+      windowsHide: true,
+      stdio: ["ignore", "pipe", "inherit"],
+    });
+    const [line] = await once(child.stdout, "data", { signal: AbortSignal.timeout(15000) });
+    const { origin, hash, hostname } = new URL(line.toString().trim());
+    assert.equal(hostname, "127.0.0.1");
+    const headers = { Authorization: "Bearer " + hash.slice(1) };
+    const request = (path, options = {}) =>
+      fetch(origin + path, { headers, signal: AbortSignal.timeout(20000), ...options });
+    assert.equal((await request("/updates", { headers: {} })).status, 403);
+    assert.equal(
+      (await request("/updates", { headers: { ...headers, Origin: "https://example.invalid" } })).status,
+      403,
+    );
+    for (const file of ["/", "/viewer.js", "/viewer.css", "/icon.png"]) {
+      const res = await request(file, { headers: {} });
+      assert.ok(res.ok && (await res.arrayBuffer()).byteLength > 0);
     }
-    await rm(temp,{recursive:true,force:true});
-  });
-  execFileSync(process.execPath,["scripts/package-codex.mjs",temp]);
-  // The canvas icon is bundled and must not rely on the marketplace folder layout.
-  await rm(join(temp,"plugins/flowcarto/flowcarto.png"));
-  await cp("examples/checkout",folder,{recursive:true});
-  await writeFile(join(project,".env"),"DEMO=true");
-  const script=join(temp,"plugins/flowcarto/skills/flowcarto/scripts/canvas.cjs");
-  child=spawn(process.execPath,[script,project],{windowsHide:true,stdio:["ignore","pipe","inherit"]});
-  const [line]=await once(child.stdout,"data",{signal:AbortSignal.timeout(15000)});
-  const {origin,hash,hostname}=new URL(line.toString().trim());
-  assert.equal(hostname,"127.0.0.1");
-  const headers={Authorization:"Bearer "+hash.slice(1)};
-  const request=(path,options={})=>fetch(origin+path,{headers,signal:AbortSignal.timeout(20000),...options});
-  assert.equal((await request("/updates",{headers:{}})).status,403);
-  assert.equal((await request("/updates",{headers:{...headers,Origin:"https://example.invalid"}})).status,403);
-  for(const file of ["/","/viewer.js","/viewer.css","/icon.png"]){
-    const res=await request(file,{headers:{}});
-    assert.ok(res.ok&&(await res.arrayBuffer()).byteLength>0);
-  }
-  let serial=-1;
-  async function next(){
-    const result=await (await request("/updates?since="+serial)).json();
-    assert.ok(result.serial>serial);
-    assert.equal(result.error,undefined);
-    serial=result.serial;
-    return result.snapshot??next();
-  }
-  assert.equal((await request("/business/enable",{method:"POST",headers:{}})).status,403);
-  assert.equal((await request("/business/enable")).status,404);
-  assert.equal((await request("/evidence?revision=0&file=checkout%2Fshipping.js")).status,409);
-  const start=await next();
-  assert.equal((await (await request("/updates")).json()).business.enabled,false);
-  assert.equal(start.project,"实时 shop");
-  assert.equal(start.calls.length,4);
-  const file="checkout/shipping.js";
-  const src=join(project,file);
-  const original=await readFile(src,"utf8");
-  const current=original.replace("99","129");
-  const source=(rev,name=file)=>request("/file?revision="+rev+"&file="+encodeURIComponent(name));
-  assert.equal((await source(start.revision,".env")).status,404);
-  const entry=s=>s.files.find(f=>f.path===file);
-  assert.ok(entry(start).symbols.some(s=>s.name==="shippingFee"));
-  await writeFile(src,current);
-  const modified=await next();
-  assert.equal(entry(modified).change,"修改");
-  assert.equal((await source(start.revision)).status,409);
-  assert.deepEqual(await (await source(modified.revision)).json(),{original,current});
-  await rm(src);
-  const removed=await next();
-  assert.equal(entry(removed).change,"删除");
-  assert.deepEqual(await (await source(removed.revision)).json(),{original});
-  assert.ok(!removed.calls.some(c=>c.target.file===file));
-  await writeFile(src,original);
-  const restored=await next();
-  assert.equal(entry(restored).change,undefined);
-  assert.deepEqual(restored.calls,start.calls);
-  await writeFile(join(project,"extra.ts"),"export const x=1;");
-  assert.equal((await next()).files.find(f=>f.path==="extra.ts").change,"新增");
-  const exited=once(child,"exit");
-  assert.deepEqual(await (await request("/stop",{method:"POST"})).json(),{stopped:true});
-  assert.equal((await exited)[0],0);
-});
+    let serial = -1;
+    async function next() {
+      const result = await (await request("/updates?since=" + serial)).json();
+      assert.ok(result.serial > serial);
+      assert.equal(result.error, undefined);
+      serial = result.serial;
+      return result.snapshot ?? next();
+    }
+    assert.equal((await request("/business/enable", { method: "POST", headers: {} })).status, 403);
+    assert.equal((await request("/business/enable")).status, 404);
+    assert.equal((await request("/evidence?revision=0&file=checkout%2Fshipping.js")).status, 409);
+    const start = await next();
+    assert.equal((await (await request("/updates")).json()).business.enabled, false);
+    assert.equal(start.project, "实时 shop");
+    assert.equal(start.calls.length, 4);
+    const file = "checkout/shipping.js";
+    const src = join(project, file);
+    const original = await readFile(src, "utf8");
+    const current = original.replace("99", "129");
+    const source = (rev, name = file) => request("/file?revision=" + rev + "&file=" + encodeURIComponent(name));
+    assert.equal((await source(start.revision, ".env")).status, 404);
+    const entry = (s) => s.files.find((f) => f.path === file);
+    assert.ok(entry(start).symbols.some((s) => s.name === "shippingFee"));
+    await writeFile(src, current);
+    const modified = await next();
+    assert.equal(entry(modified).change, "修改");
+    assert.equal((await source(start.revision)).status, 409);
+    assert.deepEqual(await (await source(modified.revision)).json(), { original, current });
+    await rm(src);
+    const removed = await next();
+    assert.equal(entry(removed).change, "删除");
+    assert.deepEqual(await (await source(removed.revision)).json(), { original });
+    assert.ok(!removed.calls.some((c) => c.target.file === file));
+    await writeFile(src, original);
+    const restored = await next();
+    assert.equal(entry(restored).change, undefined);
+    assert.deepEqual(restored.calls, start.calls);
+    await writeFile(join(project, "extra.ts"), "export const x=1;");
+    assert.equal((await next()).files.find((f) => f.path === "extra.ts").change, "新增");
+    const exited = once(child, "exit");
+    assert.deepEqual(await (await request("/stop", { method: "POST" })).json(), { stopped: true });
+    assert.equal((await exited)[0], 0);
+  },
+);

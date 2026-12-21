@@ -12,17 +12,19 @@ export class LatestWork<T> {
   private readonly idle?: () => void;
 
   constructor(run: (request: WorkRequest<T>) => Promise<void>, skip?: (item: T) => void, idle?: () => void) {
-    this.run=run;
-    this.skip=skip;
-    this.idle=idle;
+    this.run = run;
+    this.skip = skip;
+    this.idle = idle;
   }
 
-  get busy() { return !!this.active; }
+  get busy() {
+    return !!this.active;
+  }
 
   submit(item: T, force = false) {
-    const waiting=this.waiting;
+    const waiting = this.waiting;
     if (waiting && waiting.item !== item) this.skip?.(waiting.item);
-    this.waiting = {item, force:force || (!!waiting && waiting.item === item && waiting.force)};
+    this.waiting = { item, force: force || (!!waiting && waiting.item === item && waiting.force) };
     if (!this.active) this.active = Promise.resolve().then(() => this.drain());
   }
 

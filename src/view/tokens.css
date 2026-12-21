@@ -5,7 +5,10 @@
   --ink: var(--vscode-editor-foreground, #ddd);
   --text: var(--vscode-foreground, #ccc);
   --muted: var(--vscode-descriptionForeground, #a0a0a5);
-  --rule: var(--vscode-contrastBorder, var(--vscode-widget-border, color-mix(in srgb, var(--ink) 15%, transparent)));
+  --rule: var(
+    --vscode-contrastBorder,
+    var(--vscode-widget-border, color-mix(in srgb, var(--ink) 15%, transparent))
+  );
   --strong-rule: var(--vscode-contrastBorder, color-mix(in srgb, var(--muted) 48%, transparent));
   --accent: var(--vscode-textLink-foreground, #75bdff);
   --accent-hi: var(--vscode-textLink-activeForeground, var(--accent));
@@ -27,5 +30,11 @@
   --control-height: 30px;
   --focus: 2px solid var(--vscode-focusBorder, var(--accent));
 }
-.vscode-light, .vscode-high-contrast-light { color-scheme: light; }
-.vscode-dark, .vscode-high-contrast { color-scheme: dark; }
+.vscode-light,
+.vscode-high-contrast-light {
+  color-scheme: light;
+}
+.vscode-dark,
+.vscode-high-contrast {
+  color-scheme: dark;
+}

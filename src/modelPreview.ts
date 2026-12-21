@@ -13,7 +13,7 @@ export function previewFields(source: string, keys: ReadonlySet<string>): string
     if (!value) break;
     try {
       let text = JSON.parse('"' + value[1] + '"') as string;
-      if (value[0].length === value[1].length + 1 && /[\uD800-\uDBFF]$/.test(text)) text = text.slice(0,-1);
+      if (value[0].length === value[1].length + 1 && /[\uD800-\uDBFF]$/.test(text)) text = text.slice(0, -1);
       if (text.trim()) fields.push(text);
     } catch {
       // Wait for the rest of a split escape or string value.

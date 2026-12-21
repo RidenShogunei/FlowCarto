@@ -1,9 +1,29 @@
 import type { ReviewTiming } from "./reviewClock";
 import type { OutputChannel } from "vscode";
 
-export type CaptureReason = "open" | "watch-change" | "watch-create" | "watch-delete" | "save" | "settings" | "rescan" | "unstable" | "recovery" | "git" | "compare";
+export type CaptureReason =
+  | "open"
+  | "watch-change"
+  | "watch-create"
+  | "watch-delete"
+  | "save"
+  | "settings"
+  | "rescan"
+  | "unstable"
+  | "recovery"
+  | "git"
+  | "compare";
 export interface ScanEvent {
-  stage: "snapshot" | "verify-empty" | "python-index" | "script-index" | "business-index" | "cache" | "business-diff" | "business-review" | "business-layout";
+  stage:
+    | "snapshot"
+    | "verify-empty"
+    | "python-index"
+    | "script-index"
+    | "business-index"
+    | "cache"
+    | "business-diff"
+    | "business-review"
+    | "business-layout";
   outcome: "captured" | "unchanged" | "retry" | "failed" | "reused" | "ready" | "cancelled" | "partial";
   revision?: number;
   reasons?: readonly CaptureReason[];
@@ -32,8 +52,10 @@ export interface ScanEvent {
 // Only fixed event fields, counts and known failure codes enter the export.
 export function scanErrorCode(error: unknown) {
   const code = (error as NodeJS.ErrnoException | undefined)?.code;
-  return typeof code === "string" && /^(ENOENT|EACCES|EPERM|EBUSY|ETIMEDOUT|GIT_INVENTORY|EMPTY_INVENTORY|EMPTY_PENDING)$/.test(code)
-    ? code : "STAGE_FAILED";
+  return typeof code === "string" &&
+    /^(ENOENT|EACCES|EPERM|EBUSY|ETIMEDOUT|GIT_INVENTORY|EMPTY_INVENTORY|EMPTY_PENDING)$/.test(code)
+    ? code
+    : "STAGE_FAILED";
 }
 
 export class ScanDiagnostics {
@@ -47,5 +69,7 @@ export class ScanDiagnostics {
     if (this.recent.length > 300) this.recent.shift();
   }
 
-  exportText() { return this.recent.join("\n") + "\n"; }
+  exportText() {
+    return this.recent.join("\n") + "\n";
+  }
 }

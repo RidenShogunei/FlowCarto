@@ -124,10 +124,12 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "package:codex": "node scripts/package-codex.mjs",
-    "check": "tsc --noEmit --noUnusedLocals --noUnusedParameters && python -B -m unittest discover -s tests -p test_*.py && node --test --test-concurrency=3 tests/*.test.mjs",
+    "check": "npm run format:check && tsc --noEmit --noUnusedLocals --noUnusedParameters && python -B -m unittest discover -s tests -p test_*.py && node --test --test-concurrency=3 tests/*.test.mjs",
     "vscode:prepublish": "npm run build",
     "package": "vsce package --no-dependencies --pre-release",
-    "package:beta": "npm run package && python scripts/package_beta.py"
+    "package:beta": "npm run package && python scripts/package_beta.py",
+    "format": "prettier --write \"src/**/*.{ts,tsx,css}\" \"scripts/*.mjs\" \"tests/*.mjs\"",
+    "format:check": "prettier --check \"src/**/*.{ts,tsx,css}\" \"scripts/*.mjs\" \"tests/*.mjs\""
   },
   "devDependencies": {
     "@dagrejs/dagre": "3.1.4",
@@ -139,6 +141,7 @@
     "diff": "^8.0.0",
     "esbuild": "^0.25.0",
     "jsonc-parser": "3.3.1",
+    "prettier": "3.6.2",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
     "typescript": "5.9.3"

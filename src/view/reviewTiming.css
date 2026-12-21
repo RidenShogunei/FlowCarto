@@ -1,6 +1,27 @@
-.lc-timing {font-size:inherit;font-variant-numeric:tabular-nums}
-.lc-timing summary {cursor:pointer;color:var(--changed-wire)}
-.lc-timing[open] {flex-basis:100%;padding:3px 0 6px}
-.lc-timing div {display:flex;flex-wrap:wrap;gap:4px 20px;margin:5px 0}
-.lc-timing b {margin-left:3px;color:var(--ink);font-weight:550}
-.lc-timing small {font-size:inherit;color:var(--muted)}
+.lc-timing {
+  font-size: inherit;
+  font-variant-numeric: tabular-nums;
+}
+.lc-timing summary {
+  cursor: pointer;
+  color: var(--changed-wire);
+}
+.lc-timing[open] {
+  flex-basis: 100%;
+  padding: 3px 0 6px;
+}
+.lc-timing div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+  margin: 5px 0;
+}
+.lc-timing b {
+  margin-left: 3px;
+  color: var(--ink);
+  font-weight: 550;
+}
+.lc-timing small {
+  font-size: inherit;
+  color: var(--muted);
+}

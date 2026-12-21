@@ -24,8 +24,18 @@ export class ReviewClock {
   ) {
     this.since = now();
     this.time = {
-      backend, queueMs, elapsedMs: queueMs, attempts: 0, requests: 0,
-      prepare: 0, connect: 0, wait: 0, receive: 0, cleanup: 0, validate: 0, backoff: 0,
+      backend,
+      queueMs,
+      elapsedMs: queueMs,
+      attempts: 0,
+      requests: 0,
+      prepare: 0,
+      connect: 0,
+      wait: 0,
+      receive: 0,
+      cleanup: 0,
+      validate: 0,
+      backoff: 0,
     };
   }
 
@@ -49,8 +59,12 @@ export class ReviewClock {
     this.enter("prepare");
   }
 
-  backoff() { this.enter("backoff"); }
-  validate() { this.enter("validate"); }
+  backoff() {
+    this.enter("backoff");
+  }
+  validate() {
+    this.enter("validate");
+  }
 
   progress = (event: ModelProgressEvent) => {
     if (event.phase === "waiting") {
@@ -58,8 +72,10 @@ export class ReviewClock {
       this.enter("connect");
     } else if (event.phase === "connected" && this.phase === "connect") {
       this.enter("wait");
-    } else if ((event.phase === "receiving" && event.bytes > 0) ||
-               (event.phase === "streaming" && event.characters > 0)) {
+    } else if (
+      (event.phase === "receiving" && event.bytes > 0) ||
+      (event.phase === "streaming" && event.characters > 0)
+    ) {
       this.enter("receive");
     } else if (event.phase === "validating" && this.time.backend === "cli") {
       // The CLI emits this at process close. Its promise resolves only once

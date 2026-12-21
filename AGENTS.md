@@ -7,3 +7,4 @@
 - 使用合成样例做回归测试。实测项目、缓存、模型记录、截图和临时验证脚本留在仓库外。
 - 检查工作区和提交清单。旧安装包移到仓库外，保留当前包供本机安装。新运行时文件同步更新 .vscodeignore 的打包清单。
 - 运行 npm run check 和 npm run package:beta。核对 VSIX 与 Codex 插件版本、公开下载地址和校验和。保留无关的用户修改。
+- 用 `npm run format` 统一 TypeScript、前端样式和 JavaScript 脚本的格式。大范围纯格式调整独立提交。升级 TypeScript 时同时验证语法缓存可用和自动降级两条路径。

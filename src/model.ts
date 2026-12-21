@@ -9,22 +9,45 @@ export interface SourceRef {
 }
 
 export interface RouteExit {
-  kind: "return" | "raise"; value: string; reasons: string[]; source: SourceRef; proofs: SourceRef[];
-  producer?: {expression:string; source:SourceRef; lookup?:{fields:string[]; query:SourceRef; result:SourceRef}};
+  kind: "return" | "raise";
+  value: string;
+  reasons: string[];
+  source: SourceRef;
+  proofs: SourceRef[];
+  producer?: {
+    expression: string;
+    source: SourceRef;
+    lookup?: { fields: string[]; query: SourceRef; result: SourceRef };
+  };
 }
 export interface ProjectNode {
-  id: string; kind: "route" | "function" | "stage" | "start" | "end" | "unknown";
-  title: string; source: SourceRef; symbol?: string; implementation?: SourceRef; declarationOnly?: boolean;
-  exits?: RouteExit[]; implementationHash?: string;
+  id: string;
+  kind: "route" | "function" | "stage" | "start" | "end" | "unknown";
+  title: string;
+  source: SourceRef;
+  symbol?: string;
+  implementation?: SourceRef;
+  declarationOnly?: boolean;
+  exits?: RouteExit[];
+  implementationHash?: string;
 }
 export interface ProjectEdge {
-  id: string; from: string; to: string;
+  id: string;
+  from: string;
+  to: string;
   kind: "dispatch" | "call" | "binding" | "invoke" | "conditional" | "transition" | "unknown";
-  label: string; conditions: string[]; reasons?: string[]; alternatives?: {key:string; text:string}[];
-  data: string[]; source: SourceRef; proofs: SourceRef[];
+  label: string;
+  conditions: string[];
+  reasons?: string[];
+  alternatives?: { key: string; text: string }[];
+  data: string[];
+  source: SourceRef;
+  proofs: SourceRef[];
 }
 export interface ProjectGraph {
-  routes: string[]; nodes: ProjectNode[]; edges: ProjectEdge[];
+  routes: string[];
+  nodes: ProjectNode[];
+  edges: ProjectEdge[];
   notices: { text: string; source: SourceRef }[];
   data?: ProjectDataAccess[];
 }
@@ -44,11 +67,22 @@ export interface BusinessRoute {
   files: string[];
 }
 export type ProjectChange = "same" | "added" | "removed" | "condition" | "data" | "both";
-export interface ProjectRelation { edge: ProjectEdge; change: ProjectChange; before?: ProjectEdge; reused?: string }
+export interface ProjectRelation {
+  edge: ProjectEdge;
+  change: ProjectChange;
+  before?: ProjectEdge;
+  reused?: string;
+}
 export interface ProjectView {
-  routes: {id: string; title: string; workflow: boolean; removed: boolean}[];
-  selected: string; nodes: ProjectNode[]; previousNodes: ProjectNode[]; relations: ProjectRelation[]; detached: string[];
-  notices: ProjectGraph["notices"]; base?: number; previousEdges?: ProjectEdge[];
+  routes: { id: string; title: string; workflow: boolean; removed: boolean }[];
+  selected: string;
+  nodes: ProjectNode[];
+  previousNodes: ProjectNode[];
+  relations: ProjectRelation[];
+  detached: string[];
+  notices: ProjectGraph["notices"];
+  base?: number;
+  previousEdges?: ProjectEdge[];
 }
 
 export interface Analysis {
@@ -112,7 +146,13 @@ export interface EvidenceExcerpt extends SourceRef {
 
 export interface ModelContext {
   revision?: number;
-  entries?: { title: string; kind: 'http' | 'page' | 'script' | 'manifest' | 'function'; source: SourceRef; method?: string; path?: string }[];
+  entries?: {
+    title: string;
+    kind: "http" | "page" | "script" | "manifest" | "function";
+    source: SourceRef;
+    method?: string;
+    path?: string;
+  }[];
   routes: { method: string; path: string; file: string }[];
   excerpts: EvidenceExcerpt[];
   file?: string;
@@ -127,7 +167,12 @@ export interface Explanation {
 export interface ModelStep extends Explanation {
   id?: string;
   /** Static calls starting in the cited lines. Branches need not execute on every request. */
-  calls?: {title:string;source:SourceRef;target:SourceRef;via?:{title:string;source:SourceRef;target:SourceRef}}[];
+  calls?: {
+    title: string;
+    source: SourceRef;
+    target: SourceRef;
+    via?: { title: string; source: SourceRef; target: SourceRef };
+  }[];
 }
 
 interface BusinessTransition extends Explanation {
@@ -137,12 +182,23 @@ interface BusinessTransition extends Explanation {
 
 export type SceneGroup = "product" | "development" | "test" | "example";
 export type SceneRelationKind = "call" | "indirect" | "event" | "data" | "shared";
-export interface SceneHop { source:SourceRef;target:SourceRef;label?:string }
+export interface SceneHop {
+  source: SourceRef;
+  target: SourceRef;
+  label?: string;
+}
 export type SceneRelation =
-  | {status:"pending";kind?:SceneRelationKind;reason:string}
-  | {status:"verified";kind:"call"|"indirect"|"event";hops:SceneHop[]}
-  | {status:"verified";kind:"shared";name:string;hops:[SceneHop,SceneHop]}
-  | {status:"verified";kind:"data";name:string;producer:SourceRef;consumer:SourceRef;definition?:SourceRef};
+  | { status: "pending"; kind?: SceneRelationKind; reason: string }
+  | { status: "verified"; kind: "call" | "indirect" | "event"; hops: SceneHop[] }
+  | { status: "verified"; kind: "shared"; name: string; hops: [SceneHop, SceneHop] }
+  | {
+      status: "verified";
+      kind: "data";
+      name: string;
+      producer: SourceRef;
+      consumer: SourceRef;
+      definition?: SourceRef;
+    };
 
 export interface AnalysisCoverageView {
   status: "outline" | "gaps" | "grounded";
@@ -153,8 +209,13 @@ export interface AnalysisCoverageView {
   remainingTasks?: number;
   blocked: number;
   next?: string;
-  nextPath?: {file:string;line:number};
-  gaps: {module:string;reason:string;path?:{id:string;file:string;line:number};attempted?:{file:string;line:number}[]}[];
+  nextPath?: { file: string; line: number };
+  gaps: {
+    module: string;
+    reason: string;
+    path?: { id: string; file: string; line: number };
+    attempted?: { file: string; line: number }[];
+  }[];
 }
 
 export interface AnalysisPathScope {
@@ -229,14 +290,14 @@ export interface ModelCoverage {
 
 export interface ModelFlow {
   id?: string;
-  category?: "core"|"support"|"example"|"test"|"development";
+  category?: "core" | "support" | "example" | "test" | "development";
   title: string;
   trigger?: string;
   input?: string;
   outcome?: string;
   group?: SceneGroup;
-  purpose?: {reason:string;evidence:SourceRef[]};
-  verification?: {entry:SourceRef;outcome?:SourceRef};
+  purpose?: { reason: string; evidence: SourceRef[] };
+  verification?: { entry: SourceRef; outcome?: SourceRef };
   generating?: boolean;
   summary?: string;
   steps: ModelStep[];
@@ -244,32 +305,32 @@ export interface ModelFlow {
 }
 
 export type ProjectLogicRole = "entry" | "responsibility" | "outcome";
-export type ProjectLogicNode = Explanation & {id:string; role:ProjectLogicRole; scenes:string[]};
-export type ProjectLogicLink = Explanation & {id:string; from:string; to:string};
+export type ProjectLogicNode = Explanation & { id: string; role: ProjectLogicRole; scenes: string[] };
+export type ProjectLogicLink = Explanation & { id: string; from: string; to: string };
 export interface ModelProjectLogic {
-  nodes:ProjectLogicNode[];
-  links:ProjectLogicLink[];
+  nodes: ProjectLogicNode[];
+  links: ProjectLogicLink[];
 }
 
 export interface ProjectOverview {
-  kind:string;
-  name?:string;
-  audience:string;
-  purpose:string;
-  evidence:SourceRef[];
-  entries:{title:string;source:SourceRef;scene?:string}[];
+  kind: string;
+  name?: string;
+  audience: string;
+  purpose: string;
+  evidence: SourceRef[];
+  entries: { title: string; source: SourceRef; scene?: string }[];
 }
 
 export interface ModelReport {
   business?: import("./businessRun").BusinessState;
-  overview?:ProjectOverview;
+  overview?: ProjectOverview;
   generationId?: string;
   coverage?: ModelCoverage;
   scope?: AnalysisScopeSummary;
   flows: ModelFlow[];
   modules: Explanation[];
   project?: ModelProjectLogic;
-  sceneLinks?: (BusinessTransition & {relation?:SceneRelation})[];
+  sceneLinks?: (BusinessTransition & { relation?: SceneRelation })[];
 }
 
 export type DraftStatus = "running" | "failed" | "cancelled" | "partial";
@@ -288,7 +349,7 @@ export interface ModelDiagnostics {
   stream?: boolean;
   rounds?: number;
   toolCalls?: number;
-  usage?: {input:number;output:number;rounds:number};
+  usage?: { input: number; output: number; rounds: number };
 }
 
 export interface ModelDraft {
@@ -300,7 +361,13 @@ export interface ModelDraft {
   scope?: "product" | "all";
   paths?: AnalysisPathScope;
   resumable?: boolean;
-  pauseReason?: "no-progress" | "service-stalled" | "service-interrupted" | "reloaded" | "round-budget" | "project-incomplete";
+  pauseReason?:
+    | "no-progress"
+    | "service-stalled"
+    | "service-interrupted"
+    | "reloaded"
+    | "round-budget"
+    | "project-incomplete";
 }
 
 export interface ModelActivity {
@@ -315,17 +382,17 @@ export interface ModelProgressUpdate {
 
 export interface ModelView {
   localModules?: import("./businessGrowth").BusinessAddition[];
-  automatic?:import("./liveBusiness").LiveDecision;
+  automatic?: import("./liveBusiness").LiveDecision;
   liveChanges?: import("./businessChanges").BusinessChanges;
   draft?: ModelDraft;
   diagnostics?: ModelDiagnostics;
-  classifications?: {file:string;group:SceneGroup;reason:string}[];
+  classifications?: { file: string; group: SceneGroup; reason: string }[];
   available?: boolean;
   coverage?: ModelCoverage;
   /** Out-of-scope files the model asked to read, awaiting the user's decision. */
-  scopeRequests?: {revision: number; files: string[]};
+  scopeRequests?: { revision: number; files: string[] };
   /** A focused generation whose source lies outside the explicit scope, waiting for the user. */
-  focusConsent?: {revision: number; focus: SourceRef} & ModelScopeSelection;
+  focusConsent?: { revision: number; focus: SourceRef } & ModelScopeSelection;
   /** The selection automatic follow-up generation reuses. */
   followScope?: ModelScopeSelection;
   target: number;
@@ -344,30 +411,77 @@ export interface ModelView {
 
 export type EditorSection = "architecture" | "settings";
 
-export interface ProjectLocation { tab: EditorSection }
+export interface ProjectLocation {
+  tab: EditorSection;
+}
 
 export type ViewMessage =
-  | { type:"layoutReport"; report:import("./layoutDiagnostics").LayoutReport }
+  | { type: "layoutReport"; report: import("./layoutDiagnostics").LayoutReport }
   | ({ type: "openEditor" } & ProjectLocation)
   | { type: "selectWorkspace" }
   | { type: "startArchitectureRound"; revision?: number }
-  | { type:"compareArchitecture"; revision:number; base:number|null; end:number|null }
-  | { type:"workbenchTheme"; theme:string }
-  | { type:"projectLogic"; action:"start"|"stop"|"retry"|"refresh"|"expand"|"explain"; generation?:string; revision:number; target:number; path?:string; node?:string; selection:ModelScopeSelection }
-  | { type:"architectureReading"; action:"start"|"stop"|"retry"|"focus"; revision:number; target:number; focus?:SourceRef; selection:ModelScopeSelection }
+  | { type: "compareArchitecture"; revision: number; base: number | null; end: number | null }
+  | { type: "workbenchTheme"; theme: string }
+  | {
+      type: "projectLogic";
+      action: "start" | "stop" | "retry" | "refresh" | "expand" | "explain";
+      generation?: string;
+      revision: number;
+      target: number;
+      path?: string;
+      node?: string;
+      selection: ModelScopeSelection;
+    }
+  | {
+      type: "architectureReading";
+      action: "start" | "stop" | "retry" | "focus";
+      revision: number;
+      target: number;
+      focus?: SourceRef;
+      selection: ModelScopeSelection;
+    }
   | { type: "modelConfigure" | "modelCancel" }
   | { type: "modelTab"; open: boolean; section?: EditorSection }
-  | { type:"modelAuto";target:number;enable:boolean;scope:"product"|"all";paths:AnalysisPathScope }
-  | { type: "modelRun"; revision: number; target: number; focus?: SourceRef; scope?: "product" | "all"; resume?: boolean;
-      paths?: AnalysisPathScope; projectOverview?:boolean }
-  | { type: "modelScopePreview"; request: number; revision: number; scope?: "product" | "all"; paths?: AnalysisPathScope;
-      offset?: number; query?: string }
-  | { type: "modelScopeBrowse"; request: number; revision: number; scope?: "product" | "all"; paths?: AnalysisPathScope;
-      directory?: string; offset?: number }
+  | { type: "modelAuto"; target: number; enable: boolean; scope: "product" | "all"; paths: AnalysisPathScope }
+  | {
+      type: "modelRun";
+      revision: number;
+      target: number;
+      focus?: SourceRef;
+      scope?: "product" | "all";
+      resume?: boolean;
+      paths?: AnalysisPathScope;
+      projectOverview?: boolean;
+    }
+  | {
+      type: "modelScopePreview";
+      request: number;
+      revision: number;
+      scope?: "product" | "all";
+      paths?: AnalysisPathScope;
+      offset?: number;
+      query?: string;
+    }
+  | {
+      type: "modelScopeBrowse";
+      request: number;
+      revision: number;
+      scope?: "product" | "all";
+      paths?: AnalysisPathScope;
+      directory?: string;
+      offset?: number;
+    }
   | { type: "modelFocusDismiss" }
   | { type: "modelScopeDecision"; revision: number; file: string; allow: boolean }
-  | { type: "modelFollow"; enable: boolean; revision: number; target: number; projectOverview?:boolean }
+  | { type: "modelFollow"; enable: boolean; revision: number; target: number; projectOverview?: boolean }
   | { type: "ready" | "live" | "rescan" }
   | { type: "history"; revision: number }
-  | { type: "diff"; revision: number; file?: string; base?: number; line?: number; against?: "parent" | "workspace" | "head" | "round" }
+  | {
+      type: "diff";
+      revision: number;
+      file?: string;
+      base?: number;
+      line?: number;
+      against?: "parent" | "workspace" | "head" | "round";
+    }
   | { type: "source"; revision: number; ref: SourceRef; selectRange?: boolean };

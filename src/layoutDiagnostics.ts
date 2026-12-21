@@ -26,16 +26,20 @@ export type LayoutReport = {
 // Accept only known reason codes and bounded integers from a webview.
 export function readLayoutReport(input: unknown): LayoutReport | undefined {
   if (!input || typeof input !== "object") return;
-  const {reason,nodes,edges,collapsed,elapsedMs}=input as LayoutReport;
-  if(typeof reason!=="string"||!Object.hasOwn(layoutReasons,reason))return;
-  if(![nodes,edges,collapsed,elapsedMs].every(n=>Number.isSafeInteger(n)&&n>=0&&n<=1_000_000)||collapsed>edges)return;
-  return {reason,nodes,edges,collapsed,elapsedMs};
+  const { reason, nodes, edges, collapsed, elapsedMs } = input as LayoutReport;
+  if (typeof reason !== "string" || !Object.hasOwn(layoutReasons, reason)) return;
+  if (
+    ![nodes, edges, collapsed, elapsedMs].every((n) => Number.isSafeInteger(n) && n >= 0 && n <= 1_000_000) ||
+    collapsed > edges
+  )
+    return;
+  return { reason, nodes, edges, collapsed, elapsedMs };
 }
 
 // Deterministic in the browser and headless tests. Count code points, not
 // UTF-16 units, so a single supplementary character cannot cost two slots.
 export function edgeTextWidth(label: string) {
-  let width=0;
-  for(const ch of label) width+=/\s/.test(ch)?4:ch.codePointAt(0)!<128?7:12;
+  let width = 0;
+  for (const ch of label) width += /\s/.test(ch) ? 4 : ch.codePointAt(0)! < 128 ? 7 : 12;
   return width;
 }

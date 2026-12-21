@@ -57,6 +57,8 @@ FlowCarto 把项目的业务流程画在编辑器里。选中「计算运费」�
 
 ## 从源码构建
 
+修改源码后可用 `npm run format` 统一 TypeScript、样式和 JavaScript 脚本的格式。`npm run check` 同时检查格式、类型和测试。
+
 需要 Node.js 22.18+、npm、Git 和 Python 3.11+，请确保 `python` 可用。克隆项目后在根目录执行下列命令。
 
 ```sh

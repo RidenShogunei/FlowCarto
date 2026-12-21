@@ -8,7 +8,7 @@ interface RelationGroup {
 }
 
 function groupRelations({ files, links }: SourceStructure, projectFile: (file: string) => string) {
-  const indexed = new Set(files.map(file => file.file));
+  const indexed = new Set(files.map((file) => file.file));
   const groups = new Map<string, RelationGroup>();
   for (const link of links) {
     const target = link.target?.file;
@@ -25,7 +25,14 @@ function groupRelations({ files, links }: SourceStructure, projectFile: (file: s
 }
 
 function semanticKey(link: StructureLink) {
-  return JSON.stringify([link.kind, link.source.file, link.target?.file, link.label, link.conditions, link.details]);
+  return JSON.stringify([
+    link.kind,
+    link.source.file,
+    link.target?.file,
+    link.label,
+    link.conditions,
+    link.details,
+  ]);
 }
 
 function leftover(first: StructureLink[], second: StructureLink[]) {
@@ -34,7 +41,7 @@ function leftover(first: StructureLink[], second: StructureLink[]) {
     const key = semanticKey(link);
     count.set(key, (count.get(key) ?? 0) + 1);
   }
-  return first.filter(link => {
+  return first.filter((link) => {
     const key = semanticKey(link);
     const amount = count.get(key) ?? 0;
     if (amount) count.set(key, amount - 1);
@@ -47,18 +54,19 @@ export function relationChanges(before: SourceStructure, after: SourceStructure)
     const old = groupRelations(before, projectFile);
     const current = groupRelations(after, projectFile);
     const changes: RelationChange[] = [];
-    for (const {id, from, to, links} of current.values()) {
+    for (const { id, from, to, links } of current.values()) {
       const original = old.get(id)?.links;
-      if (!original) changes.push({id, from, to, status:"added", previous:[]});
+      if (!original) changes.push({ id, from, to, status: "added", previous: [] });
       else {
         const previous = leftover(original, links);
-        if (previous.length || leftover(links, original).length) changes.push({id, from, to, status:"edited", previous});
+        if (previous.length || leftover(links, original).length)
+          changes.push({ id, from, to, status: "edited", previous });
       }
     }
-    for (const {id, from, to, links} of old.values()) {
-      if (!current.has(id)) changes.push({id, from, to, status:"removed", previous:links});
+    for (const { id, from, to, links } of old.values()) {
+      if (!current.has(id)) changes.push({ id, from, to, status: "removed", previous: links });
     }
     return changes;
   }
-  return {modules:compare(moduleFor), files:compare(file => file)};
+  return { modules: compare(moduleFor), files: compare((file) => file) };
 }

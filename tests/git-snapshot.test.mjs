@@ -16,49 +16,57 @@ import {
 import { gitIdentityLabel, revisionIdentityLabel, revisionMenuLabel } from "../src/revisionIdentity.ts";
 
 function gitAvailable() {
-  try { execFileSync("git", ["--version"], { windowsHide: true }); return true; }
-  catch { return false; }
+  try {
+    execFileSync("git", ["--version"], { windowsHide: true });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 test("porcelain v2 identity handles branch, detached, dirty and unborn states", () => {
-  const clean = parsePorcelainV2Identity([
-    "# branch.oid c0ffee0000000000000000000000000000000001",
-    "# branch.head feature/test",
-    "# branch.upstream origin/feature/test",
-  ].join("\n"));
+  const clean = parsePorcelainV2Identity(
+    [
+      "# branch.oid c0ffee0000000000000000000000000000000001",
+      "# branch.head feature/test",
+      "# branch.upstream origin/feature/test",
+    ].join("\n"),
+  );
   assert.equal(clean.kind, "git");
   assert.equal(clean.branch, "feature/test");
   assert.equal(clean.dirty, false);
 
-  const detached = parsePorcelainV2Identity([
-    "# branch.oid deadbeef000000000000000000000000000002",
-    "# branch.head (detached)",
-  ].join("\n"));
+  const detached = parsePorcelainV2Identity(
+    ["# branch.oid deadbeef000000000000000000000000000002", "# branch.head (detached)"].join("\n"),
+  );
   assert.equal(detached.detached, true);
   assert.equal(detached.branch, undefined);
 
-  const dirty = parsePorcelainV2Identity([
-    "# branch.oid c0ffee0000000000000000000000000000000001",
-    "# branch.head main",
-    "1 .M N... 100644 100644 100644 deadbeef ca1f0000 app.ts",
-  ].join("\n"));
+  const dirty = parsePorcelainV2Identity(
+    [
+      "# branch.oid c0ffee0000000000000000000000000000000001",
+      "# branch.head main",
+      "1 .M N... 100644 100644 100644 deadbeef ca1f0000 app.ts",
+    ].join("\n"),
+  );
   assert.equal(dirty.dirty, true);
 
-  const unborn = parsePorcelainV2Identity([
-    "# branch.oid (initial)",
-    "# branch.head main",
-  ].join("\n"));
+  const unborn = parsePorcelainV2Identity(["# branch.oid (initial)", "# branch.head main"].join("\n"));
   assert.equal(unborn.kind, "git");
   assert.equal(unborn.branch, "main");
   assert.equal(unborn.commit, undefined);
-  assert.ok(sameGitIdentity({kind:"none",dirty:false},{kind:"none",dirty:false}));
+  assert.ok(sameGitIdentity({ kind: "none", dirty: false }, { kind: "none", dirty: false }));
 });
 
-test("git identity captures branch, commit and dirty state at snapshot time", async t => {
+test("git identity captures branch, commit and dirty state at snapshot time", async (t) => {
   if (!gitAvailable()) return t.skip("Git is unavailable");
   const root = await mkdtemp(join(tmpdir(), "workbench-git-"));
   t.after(() => rm(root, { recursive: true, force: true }));
-  const git = (...args) => execFileSync("git", ["-c","user.name=Workbench Test","-c","user.email=test@example.invalid",...args], { cwd: root, windowsHide: true });
+  const git = (...args) =>
+    execFileSync("git", ["-c", "user.name=Workbench Test", "-c", "user.email=test@example.invalid", ...args], {
+      cwd: root,
+      windowsHide: true,
+    });
   git("init", "--quiet");
   await mkdir(join(root, "pkg"));
   await writeFile(join(root, "pkg", "app.ts"), "export const v = 1;\n");
@@ -74,15 +82,19 @@ test("git identity captures branch, commit and dirty state at snapshot time", as
   const dirty = await captureGitIdentityFromCli(root);
   assert.equal(dirty.dirty, true);
   assert.equal(gitIdentityLabel(dirty).includes("有未提交改动"), true);
-  const head = await readGitBlobAtCommit(root,clean.commit,"pkg/app.ts");
+  const head = await readGitBlobAtCommit(root, clean.commit, "pkg/app.ts");
   assert.match(head, /export const v = 1/);
 });
 
-test("repo subfolders resolve blob paths from workspace root", async t => {
+test("repo subfolders resolve blob paths from workspace root", async (t) => {
   if (!gitAvailable()) return t.skip("Git is unavailable");
   const root = await mkdtemp(join(tmpdir(), "workbench-git-sub-"));
   t.after(() => rm(root, { recursive: true, force: true }));
-  const git = (...args) => execFileSync("git", ["-c","user.name=Workbench Test","-c","user.email=test@example.invalid",...args], { cwd: root, windowsHide: true });
+  const git = (...args) =>
+    execFileSync("git", ["-c", "user.name=Workbench Test", "-c", "user.email=test@example.invalid", ...args], {
+      cwd: root,
+      windowsHide: true,
+    });
   git("init", "--quiet");
   const scope = join(root, "monorepo", "packages", "service");
   await mkdir(scope, { recursive: true });
@@ -101,10 +113,16 @@ test("snapshot capture still records git-only transitions", () => {
   const session = new Session();
   const files = { "a.ts": "same\n" };
   const first = session.capture(files, undefined, {
-    kind: "git", branch: "main", commit: "a".repeat(40), dirty: false,
+    kind: "git",
+    branch: "main",
+    commit: "a".repeat(40),
+    dirty: false,
   });
   const second = session.capture(files, undefined, {
-    kind: "git", branch: "feature/x", commit: "a".repeat(40), dirty: false,
+    kind: "git",
+    branch: "feature/x",
+    commit: "a".repeat(40),
+    dirty: false,
   });
   assert.ok(first);
   assert.ok(second);
@@ -114,10 +132,16 @@ test("snapshot capture still records git-only transitions", () => {
 test("session.view keeps git identity on each revision summary", () => {
   const session = new Session();
   session.capture({ "a.ts": "one" }, undefined, {
-    kind: "git", branch: "main", commit: "abc1234567890123456789012345678901234567890", dirty: false,
+    kind: "git",
+    branch: "main",
+    commit: "abc1234567890123456789012345678901234567890",
+    dirty: false,
   });
   session.capture({ "a.ts": "two" }, undefined, {
-    kind: "git", branch: "other", commit: "def1234567890123456789012345678901234567890", dirty: true,
+    kind: "git",
+    branch: "other",
+    commit: "def1234567890123456789012345678901234567890",
+    dirty: true,
   });
   const view = session.view("demo");
   assert.equal(view.revisions.at(-2)?.git?.branch, "main");
@@ -127,11 +151,17 @@ test("session.view keeps git identity on each revision summary", () => {
 test("revisions keep captured git identity separate from later session views", () => {
   const session = new Session();
   const first = session.capture({ "a.ts": "one" }, undefined, {
-    kind: "git", branch: "main", commit: "abc1234567890123456789012345678901234567890", dirty: false,
+    kind: "git",
+    branch: "main",
+    commit: "abc1234567890123456789012345678901234567890",
+    dirty: false,
   });
   assert.ok(first);
   session.capture({ "a.ts": "two" }, undefined, {
-    kind: "git", branch: "other", commit: "def1234567890123456789012345678901234567890", dirty: true,
+    kind: "git",
+    branch: "other",
+    commit: "def1234567890123456789012345678901234567890",
+    dirty: true,
   });
   assert.equal(first.git?.branch, "main");
   assert.equal(session.get(1).git?.branch, "other");
@@ -149,7 +179,7 @@ test("diff paths reject secrets and accept deleted snapshot files", () => {
   assert.equal(validatedSnapshotDiffPath(child, ".env"), false);
   assert.equal(validatedSnapshotDiffPath(child, "../escape.ts"), false);
   assert.equal(validatedSnapshotDiffPath(parent, "safe.ts"), true);
-  const deleted = session.capture({ });
+  const deleted = session.capture({});
   assert.ok(deleted);
   assert.equal(validatedSnapshotDiffPath(deleted, "safe.ts"), true);
 });
@@ -157,13 +187,19 @@ test("diff paths reject secrets and accept deleted snapshot files", () => {
 test("multiple readonly snapshots keep independent git labels", () => {
   const session = new Session();
   const a = session.capture({ "f.ts": "1\n" }, undefined, {
-    kind: "git", branch: "old", commit: "1".repeat(40), dirty: false,
+    kind: "git",
+    branch: "old",
+    commit: "1".repeat(40),
+    dirty: false,
   });
   session.capture({ "f.ts": "2\n" }, undefined, {
-    kind: "git", branch: "new", commit: "2".repeat(40), dirty: true,
+    kind: "git",
+    branch: "new",
+    commit: "2".repeat(40),
+    dirty: true,
   });
   const view = session.view("proj");
-  const historic = view.revisions.find(revision => revision.id === a.id);
+  const historic = view.revisions.find((revision) => revision.id === a.id);
   assert.equal(historic?.git?.branch, "old");
   assert.equal(view.revisions.at(-1)?.git?.branch, "new");
 });
