@@ -1,3 +1,4 @@
+import { edgeTextWidth, type LayoutReason } from "../layoutDiagnostics";
 import { businessLayout } from "./businessLayout";
 import { Graph, layout } from "@dagrejs/dagre";
 import type { LogicLayer } from "../projectLogic";
@@ -28,7 +29,7 @@ function candidate(layer:LogicLayer,space:number,code:boolean,dir:string,dense=f
   g.setGraph({rankdir:dir,nodesep:dense?20:32,ranksep:dense?30:dir==="TB"?46:32,edgesep:dense?18:24,marginx:12,marginy:12,ranker:"network-simplex"});
   for(const id of connected)g.setNode(String(id),{width:w,height:h});
   layer.edges.forEach((e,index)=>g.setEdge(String(e.from),String(e.to),{
-    width:dense?14:Math.min(149,Math.max(62,Array.from(e.label).length*13+20)),height:dense?14:26,labelpos:"c",labeloffset:2
+    width:dense?14:Math.min(149,Math.max(62,edgeTextWidth(e.label)+20)),height:dense?14:26,labelpos:"c",labeloffset:2
   },String(index)));
   const nodes:NodeBox[]=[],wires:WireLabel[]=[];
   let width=0,height=0;
@@ -107,14 +108,14 @@ function chain(layer:LogicLayer,space:number,code:boolean):LogicLayout|undefined
     const a=nodes.find(b=>b.id===e.from)!,b=nodes.find(c=>c.id===e.to)!;
     const x=(a.x+b.x)/2,y=(a.y+b.y)/2;
     const dx=Math.sign(b.x-a.x)*w/2,dy=Math.sign(b.y-a.y)*h/2;
-    return {x,y,id,w:Math.min(dx?gap-26:w-20,e.label.length*13+24),path:route([{x:a.x+dx,y:a.y+dy},{x:b.x-dx,y:b.y-dy}])};
+    return {x,y,id,w:Math.min(dx?gap-26:w-20,edgeTextWidth(e.label)+24),path:route([{x:a.x+dx,y:a.y+dy},{x:b.x-dx,y:b.y-dy}])};
   });
   return {nodes,wires,width:count*(gap+w)-gap+24,height:nodes.at(-1)!.y+h/2+12};
 }
 
-export function logicLayout(layer:LogicLayer,space:number,code:boolean,height?:number){
+export function logicLayout(layer:LogicLayer,space:number,code:boolean,height?:number,onFallback?:(reason:LayoutReason)=>void){
   if(layer.business&&height){
-    const ordered=businessLayout(layer,space,height);
+    const ordered=businessLayout(layer,space,height,onFallback);
     if(ordered)return ordered;
   }
   const path=chain(layer,space,code)??commonExit(layer,space,code);

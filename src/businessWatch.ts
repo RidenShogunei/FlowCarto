@@ -1,3 +1,5 @@
+import { ReviewClock, type ReviewPhase, type ReviewTiming } from "./reviewClock";
+import type { ScanDiagnostics, ScanEvent } from "./scanDiagnostics";
 import { projectPatch, validatePatch } from "./businessPatch";
 import {reviewRetry} from "./reviewRetry";
 import { BusinessBaseline, sameSelection, selectionOf, type BusinessChanges, type BusinessChange, type LocalQuestion } from "./businessChanges";
@@ -28,8 +30,9 @@ function validated(q:LocalQuestion,value:Explanation):Explanation{
 
 // One bounded request for both the explanation and an optional graph edit.
 // Validate a cached plan again against the current question before projection.
-async function explain(profile:ModelProfile,signal:AbortSignal,questions:LocalQuestion[]){
-  const connection=modelConnection(profile,signal,undefined,"analysis");
+async function explain(profile:ModelProfile,signal:AbortSignal,questions:LocalQuestion[],clock:ReviewClock){
+  // Observing transport events must not switch API reviews to streaming.
+  const connection=modelConnection(profile,signal,clock.progress,"analysis",false);
   try{
     const result=await connection.complete({formats:[{type:"json_object"}],reasoningEffortNone:true,messages:[
       {role:"system",content:[
@@ -46,6 +49,7 @@ async function explain(profile:ModelProfile,signal:AbortSignal,questions:LocalQu
       ].join("\n")},
       {role:"user",content:JSON.stringify(questions.map(q=>({id:q.key,...JSON.parse(q.input)})))}
     ]});
+    clock.validate();
     const entries=new Map<string,Explanation>();
     let data;
     try{data=logicObject(result.content);}catch{return {entries,invalid:true};}
@@ -77,7 +81,10 @@ export class BusinessWatch {
   private since?:number;
   private failed=new Set<string>();
   private timedOut=false;
-  constructor(private publish:()=>void,private delay:number,private history?:(id:number)=>Revision|undefined){}
+  private phase?:ReviewPhase;
+  private lastBatch?:ReviewTiming;
+  constructor(private publish:()=>void,private delay:number,private history?:(id:number)=>Revision|undefined,
+    private diagnostics?:Pick<ScanDiagnostics,"record">){}
   get baseline(){return this.graph?.revision;}
   get state(){return this.displayed;}
   get start(){return this.round?.id;}
@@ -133,7 +140,7 @@ export class BusinessWatch {
   cancel(){
     clearTimeout(this.timer);this.timer=undefined;
     this.request?.abort();this.request=undefined;
-    this.inFlight=[];this.since=undefined;
+    this.inFlight=[];this.since=undefined;this.phase=undefined;this.lastBatch=undefined;
     this.failed.clear();this.retry.clear();this.timedOut=false;
     this.paint();
   }
@@ -178,6 +185,7 @@ export class BusinessWatch {
       return {...value.state,items,additions:branches.length?[...branches,...(additions??[])]:additions,
         impact:preferLocal?{mode:"local",reason:"沿用原图，局部核对业务分支和影响范围",patchable:true}:impact,
         status:live?status:undefined,progress:{
+        phase:live?this.phase:undefined,lastBatch:live?this.lastBatch:undefined,
         done,total:value.questions.length,active:live?this.inFlight.filter(q=>questions.get(q.key)?.input===q.input).map(q=>q.key):[],
         failed:live?[...this.failed]:[],since:live?this.since:undefined,timeout:live&&this.timedOut}};
     };
@@ -207,9 +215,16 @@ export class BusinessWatch {
     if(changed||refresh){
       this.indexStamp=revision.indexes?.http;
       const round=this.round&&this.round.id<=revision.id?this.round:undefined;
+      const started=performance.now();
       const incoming=graph.compare(revision,this.history,round);
       this.overview=round?graph.compare(revision,this.history):undefined;
       const full=this.overview??incoming;
+      if(changed)this.lastBatch=undefined;
+      this.diagnostics?.record({stage:"business-diff",outcome:incoming.state.index==="ready"?"ready":"partial",
+        revision:revision.id,elapsedMs:Math.round(performance.now()-started),
+        changedPaths:incoming.state.files,ranges:incoming.state.items.length,
+        facts:incoming.state.items.filter(i=>i.fact).length,
+        cacheHits:incoming.questions.filter(q=>this.memo.has(q.hash)).length});
       if(full.state.index==="building"&&this.displayed?.additions?.length){
         // Preserve geometry during a save. Evidence remains revision-labelled
         // until the current index confirms it. A removed file vanishes immediately.
@@ -248,9 +263,58 @@ export class BusinessWatch {
     this.paint("waiting");
     // Use a bounded delay from the first save. A continuous stream cannot
     // postpone the first request indefinitely.
-    this.timer=setTimeout(()=>{this.timer=undefined;void this.run(profile);},this.delay);
+    const queued=performance.now();
+    this.timer=setTimeout(()=>{this.timer=undefined;void this.run(profile,Math.round(performance.now()-queued));},this.delay);
   }
-  private async run(profile:ModelProfile){
+  private async review(profile:ModelProfile, signal:AbortSignal, input:LocalQuestion[], queueMs:number){
+    const revision=this.pending!.state.revision;
+    let reviewed=0,branches=0,skipped=0;
+    let outcome:ScanEvent["outcome"]="failed";
+    const clock=new ReviewClock(profile.backend==="cli"?"cli":"api",queueMs,phase=>{
+      if(signal.aborted)return;
+      this.phase=phase;
+      // Update only the progress row. No new comparison or graph projection
+      // for transport milestones (e.g. thread started, first response).
+      const view=this.displayed;
+      const live=view?.round??view;
+      if(live?.progress&&view){
+        const next={...live,progress:{...live.progress,phase}};
+        this.displayed=view.round?{...view,round:next}:next;
+        this.publish();
+      }
+    });
+    try{
+      const {entries,invalid}=await reviewRetry(signal,()=>{
+        clock.attempt();
+        return explain(profile,signal,input,clock);
+      },()=>clock.backoff());
+      if(signal.aborted)return;
+      for(const q of input){
+        if(!this.pending?.questions.some(n=>n.key===q.key&&n.input===q.input)){
+          skipped++;
+          continue;
+        }
+        const note=entries.get(q.key);
+        if(note){
+          this.memo.set(q.hash,note);
+          reviewed++;
+          if(note.patch)branches++;
+        }else if((invalid&&input.length===1)||this.retry.has(q.hash))this.failed.add(q.key);
+        else this.retry.add(q.hash);
+      }
+      this.prune();
+      outcome=reviewed===input.length?"ready":"partial";
+    }finally{
+      const review=clock.finish();
+      if(!signal.aborted){
+        this.phase=undefined;
+        this.lastBatch=review;
+      }
+      this.diagnostics?.record({stage:"business-review",outcome:signal.aborted?"cancelled":outcome,
+        revision,elapsedMs:review.elapsedMs,review,ranges:input.length,reviewed,branches,skipped});
+    }
+  }
+  private async run(profile:ModelProfile,queueMs:number){
     const controller=this.request=new AbortController();
     const current=()=>this.request===controller&&!controller.signal.aborted;
     try{
@@ -262,17 +326,10 @@ export class BusinessWatch {
         const fresh=missing.filter(q=>!this.retry.has(q.hash));
         const input=(fresh.length?fresh:missing).slice(0,6);
         this.inFlight=input;
+        this.phase="prepare";
         this.since=Date.now();this.paint("reading");this.publish();
-        const {entries,invalid}=await reviewRetry(controller.signal,()=>explain(profile,controller.signal,input));
-        if(!current())return;
-        for(const q of input){
-          if(!this.pending?.questions.some(n=>n.key===q.key&&n.input===q.input))continue;
-          const note=entries.get(q.key);
-          if(note)this.memo.set(q.hash,note);
-          else if((invalid&&input.length===1)||this.retry.has(q.hash))this.failed.add(q.key);
-          else this.retry.add(q.hash);
-        }
-        this.prune();
+        await this.review(profile,controller.signal,input,queueMs);
+        queueMs=0;
       }
     }catch(e){
       if(current()){

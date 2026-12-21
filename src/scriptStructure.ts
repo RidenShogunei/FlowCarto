@@ -14,9 +14,13 @@ export function parseScript(file:string,text:string){
   return ts.createSourceFile("/"+file,text,ts.ScriptTarget.Latest,true);
 }
 
+export type ScriptTiming = { parseMs: number; programMs: number; walkMs: number };
+
 export function scriptStructure(inputs: Files, settings: Files, parse=parseScript,
-  reusable?:Map<string,StructureFile>): SourceStructure & {issues: IndexResult["issues"]} {
+  reusable?:Map<string,StructureFile>, measure?:(time:ScriptTiming)=>void): SourceStructure & {issues: IndexResult["issues"]} {
+  const start = performance.now();
   const sources = new Map(Object.entries(inputs).map(([file, text]) => ["/"+file,parse(file,text)]));
+  const parsed = performance.now();
   const options: ts.CompilerOptions = {allowJs:true, noLib:true, noEmit:true, module:ts.ModuleKind.ESNext,
     moduleResolution:ts.ModuleResolutionKind.Bundler, jsx:ts.JsxEmit.Preserve};
   const directories = new Set(["/"]);
@@ -56,6 +60,7 @@ export function scriptStructure(inputs: Files, settings: Files, parse=parseScrip
   };
   const program=ts.createProgram([...sources.keys()],options,host);
   const checker=program.getTypeChecker();
+  const bound = performance.now();
   const reassigned=parameterWrites();
   const inspectCall=callInspector(checker,reassigned);
   const inspectData=dataInspector(checker,definition,position,reassigned);
@@ -310,10 +315,17 @@ export function scriptStructure(inputs: Files, settings: Files, parse=parseScrip
     line:diagnostic.file ? diagnostic.file.getLineAndCharacterOfPosition(diagnostic.start ?? 0).line+1 : 1,
     message:ts.flattenDiagnosticMessageText(diagnostic.messageText," "),
   }));
+  measure?.({
+    parseMs:Math.round(parsed-start),
+    programMs:Math.round(bound-parsed),
+    walkMs:Math.round(performance.now()-bound),
+  });
   return {files,links,entries,rewrites,issues,...(ports.length?{ports}:{})};
 }
 
 if (parentPort && workerData?.type === "architecture") {
-  const {issues,...structure} = scriptStructure(workerData.files,workerData.settings);
-  parentPort.postMessage({structure,issues} satisfies IndexResult);
+  let timing:ScriptTiming|undefined;
+  const {issues,...structure} = scriptStructure(workerData.files,workerData.settings,parseScript,undefined,
+    result=>{timing=result;});
+  parentPort.postMessage({structure,issues,timing} satisfies IndexResult & {timing?:ScriptTiming});
 }

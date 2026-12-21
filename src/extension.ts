@@ -5,6 +5,7 @@ import type { EditorSection, ModelScopeSelection, SourceRef, ViewMessage } from 
 import { sidebarSummary } from "./sidebarSummary";
 import type { Revision } from "./session";
 import { WorkspaceAnalysis, errorText } from "./workspaceAnalysis";
+import { readLayoutReport } from "./layoutDiagnostics";
 import { ScanDiagnostics } from "./scanDiagnostics";
 import { isTheme } from "./workbenchThemes";
 import { useScriptBlocks } from "./logicDrill";
@@ -74,11 +75,11 @@ class Workbench implements vscode.Disposable {
     private readonly context: vscode.ExtensionContext,
     private readonly folder: vscode.WorkspaceFolder,
     private readonly settings: ModelSettingsEditor,
-    diagnostics: ScanDiagnostics,
+    private readonly diagnostics: ScanDiagnostics,
     profile?: ModelProfile,
   ) {
     this.modelAnalysis = new ModelAnalysis(profile,kind=>kind==="progress" ? this.publishModelProgress() : this.publish(),
-      undefined,undefined,id=>this.session.get(id));
+      undefined,undefined,id=>this.session.get(id),this.diagnostics);
     const saved=context.workspaceState?.get<ModelScopeSelection>(this.autoKey+".selection");
     const paths=saved&&validPathScope(saved.paths);
     this.modelAnalysis.setAuto(context.workspaceState?.get<boolean>(this.autoKey)===true,
@@ -442,6 +443,12 @@ class Workbench implements vscode.Disposable {
 
   private async handle(message: ViewMessage, surface: Surface) {
     switch (message?.type) {
+      case "layoutReport": {
+        const layout=readLayoutReport(message.report);
+        if(layout)this.diagnostics.record({stage:"business-layout",outcome:"ready",
+          revision:this.session.current()?.id,elapsedMs:layout.elapsedMs,layout});
+        break;
+      }
       case "openEditor":
         if (surface === "sidebar" && (message.tab === "architecture" || message.tab === "settings")) await this.open(message.tab);
         break;

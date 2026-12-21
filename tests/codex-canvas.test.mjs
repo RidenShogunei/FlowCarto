@@ -20,6 +20,8 @@ test("packaged live canvas follows saved files and keeps its original snapshot",
     await rm(temp,{recursive:true,force:true});
   });
   execFileSync(process.execPath,["scripts/package-codex.mjs",temp]);
+  // The canvas icon is bundled and must not rely on the marketplace folder layout.
+  await rm(join(temp,"plugins/flowcarto/flowcarto.png"));
   await cp("examples/checkout",folder,{recursive:true});
   await writeFile(join(project,".env"),"DEMO=true");
   const script=join(temp,"plugins/flowcarto/skills/flowcarto/scripts/canvas.cjs");

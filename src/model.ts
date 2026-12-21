@@ -347,6 +347,7 @@ export type EditorSection = "architecture" | "settings";
 export interface ProjectLocation { tab: EditorSection }
 
 export type ViewMessage =
+  | { type:"layoutReport"; report:import("./layoutDiagnostics").LayoutReport }
   | ({ type: "openEditor" } & ProjectLocation)
   | { type: "selectWorkspace" }
   | { type: "startArchitectureRound"; revision?: number }

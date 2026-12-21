@@ -4,7 +4,7 @@ FlowCarto 有两个独立安装包。VSIX 提供编辑器里的实时工作台�
 
 ## 从本地目录安装
 
-主分支 2.8.0 可用 `npm run package:beta` 生成 `dist/flowcarto-codex-2.8.0.zip`。也可[下载已发布的 2.6.1 内测版 ZIP](https://github.com/RidenShogunei/FlowCarto/releases/download/v2.6.1-beta.1/flowcarto-codex-2.6.1.zip)。需要下方的插件目录结构，请选择文件名包含 codex 的附件。
+主分支 2.8.1 可用 `npm run package:beta` 生成 `dist/flowcarto-codex-2.8.1.zip`。也可[下载已发布的 2.6.1 内测版 ZIP](https://github.com/RidenShogunei/FlowCarto/releases/download/v2.6.1-beta.1/flowcarto-codex-2.6.1.zip)。需要下方的插件目录结构，请选择文件名包含 codex 的附件。
 
 需要支持 `codex plugin` 的 Codex、Node.js 22+ 和 Git。分析 Python 时还需要 Python 3.11+，Windows 使用 `python`，其他系统使用 `python3`。请在能读取本地项目的 Codex 会话中使用。
 
@@ -98,3 +98,7 @@ CLI 未检测到时，在「高级设置」输入可信的可执行文件绝对�
 codex plugin remove flowcarto@flowcarto-local
 codex plugin marketplace remove flowcarto-local
 ```
+
+## 本地诊断
+
+目录监听不可用时，画布顶部显示「定时同步」，空闲时约每两秒检查一次。监听正常时，每二十秒额外核对一次。在源码视图查看脚本解析、建立类型关系和遍历耗时。业务图的局部 AI 解读可展开「最近一批」查看各阶段耗时。

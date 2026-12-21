@@ -1,3 +1,4 @@
+declare const FLOWCARTO_ICON: string;
 import { randomBytes } from "node:crypto";
 import { spawn } from "node:child_process";
 import { readFileSync, statSync, watch } from "node:fs";
@@ -140,14 +141,19 @@ async function monitor(root:string){
     }
   }
   let watching=true;
+  function pollInstead(){
+    if(!watching)return;
+    watching=false;
+    parentPort!.postMessage({polling:true});
+  }
   try{
     const watcher=watch(root,{recursive:true},(_,name)=>{
       const path=name?.replaceAll("\\","/");
       if(!path||path===".git/index"||path===".git/HEAD"||(!projectPathExcluded(path)&&
         (supported(path)||isProjectMetadata(path)||path.endsWith(".gitignore")||!basename(path).includes("."))))schedule();
     });
-    watcher.on("error",()=>{watching=false;watcher.close();});
-  }catch{watching=false;}
+    watcher.on("error",()=>{pollInstead();watcher.close();});
+  }catch{pollInstead();}
   // Periodic reconciliation catches missed notifications and replacements of whole directories.
   let lastCheck=Date.now();
   setInterval(()=>{
@@ -208,8 +214,9 @@ async function serve(root:string){
     ["/",["text/html; charset=utf-8",html]],
     ["/viewer.js",["text/javascript",readFileSync(join(__dirname,"viewer.js"))]],
     ["/viewer.css",["text/css",readFileSync(join(__dirname,"viewer.css"))]],
-    ["/icon.png",["image/png",readFileSync(join(__dirname,"../../../flowcarto.png"))]],
   ]);
+  // A source-only build without the icon can still serve the workbench.
+  if(typeof FLOWCARTO_ICON==="string")assets.set("/icon.png",["image/png",Buffer.from(FLOWCARTO_ICON,"base64")]);
   let host="",lastVisit=Date.now(),state:CanvasUpdate={serial:0,modelLabel:models.label};
   let current:Sources={},original:Sources|undefined,evidence:Sources={};
   const clients=new Set<ServerResponse>();
@@ -233,7 +240,8 @@ async function serve(root:string){
     closing=true;
     return stopped;
   }
-  worker.on("message",(msg:Result&{business:BusinessView}|{business:BusinessView;evidence?:Sources}|{error:string}|{indexError:string})=>{
+  worker.on("message",(msg:Result&{business:BusinessView}|{business:BusinessView;evidence?:Sources}|{error:string}|{indexError:string}|{polling:true})=>{
+    if("polling" in msg){publish({polling:true});return;}
     if("indexError" in msg){publish({indexError:msg.indexError});return;}
     if("error" in msg){publish(msg);return;}
     if(msg.evidence)evidence=msg.evidence;

@@ -1,6 +1,6 @@
 # FlowCarto · 业务逻辑地图
 
-**开源内测版 · 主分支 2.8.0**　[下载已发布的 2.6.1 内测包](https://github.com/RidenShogunei/FlowCarto/releases/tag/v2.6.1-beta.1) · [反馈问题](https://github.com/RidenShogunei/FlowCarto/issues/new/choose) · [使用指南](docs/guide.md) · [MIT](LICENSE)
+**开源内测版 · 主分支 2.8.1**　[下载已发布的 2.6.1 内测包](https://github.com/RidenShogunei/FlowCarto/releases/tag/v2.6.1-beta.1) · [反馈问题](https://github.com/RidenShogunei/FlowCarto/issues/new/choose) · [使用指南](docs/guide.md) · [MIT](LICENSE)
 
 ![FlowCarto · 这次改动，影响哪条业务规则？](media/cover.jpg)
 
@@ -12,7 +12,7 @@ FlowCarto 把项目的业务流程画在编辑器里。选中「计算运费」�
 
 ## 安装
 
-主分支 2.8.0 支持由 AI 在原图上补充新业务分支，包括原文件里新增的逻辑。按下方构建说明运行 `npm run package:beta`，可得到 `business-logic-workbench-2.8.0.vsix` 和 `flowcarto-codex-2.8.0.zip`。下表提供已发布的内测包。
+主分支 2.8.1 支持由 AI 在原图上补充新业务分支，包括原文件里新增的逻辑。展开「最近一批」可查看合并保存、准备、等待回复和校验分别用了多久。按下方构建说明运行 `npm run package:beta`，可得到 `business-logic-workbench-2.8.1.vsix` 和 `flowcarto-codex-2.8.1.zip`。下表提供已发布的内测包。
 
 | 使用环境 | 下载 | 安装方式 |
 | --- | --- | --- |

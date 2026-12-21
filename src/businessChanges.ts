@@ -1,3 +1,4 @@
+import type { ReviewPhase, ReviewTiming } from "./reviewClock";
 import { PatchContext, graphInput, type PatchPlan, type PatchScope } from "./businessPatch";
 import { fileFacts, type BusinessFact } from "./businessFacts";
 import { assessPath } from "./ruleChanges";
@@ -38,7 +39,7 @@ export type BusinessChanges={
   additions?:BusinessAddition[];
   index?:"building"|"partial"|"ready";
   scan?:{waiting:number;error?:string};
-  progress?:{done:number;total:number;active:string[];failed:string[];since?:number;timeout?:boolean};
+  progress?:{done:number;total:number;active:string[];failed:string[];since?:number;timeout?:boolean;phase?:ReviewPhase;lastBatch?:ReviewTiming};
   status?:"waiting"|"reading"|"done"|"failed";
 };
 export type LocalQuestion={key:string;input:string;hash:string;graph?:PatchScope};

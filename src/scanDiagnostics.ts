@@ -1,13 +1,26 @@
+import type { ReviewTiming } from "./reviewClock";
 import type { OutputChannel } from "vscode";
 
 export type CaptureReason = "open" | "watch-change" | "watch-create" | "watch-delete" | "save" | "settings" | "rescan" | "unstable" | "recovery" | "git" | "compare";
 export interface ScanEvent {
-  stage: "snapshot" | "verify-empty" | "python-index" | "script-index" | "business-index" | "cache";
-  outcome: "captured" | "unchanged" | "retry" | "failed" | "reused" | "ready";
+  stage: "snapshot" | "verify-empty" | "python-index" | "script-index" | "business-index" | "cache" | "business-diff" | "business-review" | "business-layout";
+  outcome: "captured" | "unchanged" | "retry" | "failed" | "reused" | "ready" | "cancelled" | "partial";
   revision?: number;
   reasons?: readonly CaptureReason[];
   elapsedMs: number;
   changedPaths?: number;
+  ranges?: number;
+  facts?: number;
+  branches?: number;
+  skipped?: number;
+  reviewed?: number;
+  cacheHits?: number;
+  review?: ReviewTiming;
+  layout?: import("./layoutDiagnostics").LayoutReport;
+  parseMs?: number;
+  programMs?: number;
+  walkMs?: number;
+  queueMs?: number;
   readAttempts?: number;
   parsedFiles?: number;
   keptFiles?: number;

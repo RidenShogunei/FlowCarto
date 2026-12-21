@@ -77,7 +77,9 @@ test("an AI branch inside an existing function uses the original map, its child 
   const r=withinPrice(),requests=[];
   const api=createServer(async(req,res)=>{
     const chunks=[];for await(const b of req)chunks.push(b);
-    const questions=JSON.parse(JSON.parse(Buffer.concat(chunks).toString()).messages.at(-1).content);
+    const request=JSON.parse(Buffer.concat(chunks).toString());
+    assert.equal(request.stream,false);
+    const questions=JSON.parse(request.messages.at(-1).content);
     requests.push(questions);
     const items=questions.map(q=>({id:q.id,...proposal}));
     res.writeHead(200,{"Content-Type":"application/json"});
@@ -86,11 +88,19 @@ test("an AI branch inside an existing function uses the original map, its child 
   api.listen(0,"127.0.0.1");await once(api,"listening");
   t.after(()=>{api.closeAllConnections();api.close()});
   const profile={model:"test",key:"",endpoint:"http://127.0.0.1:"+api.address().port+"/v1"};
-  const watch=new BusinessWatch(()=>{},1);
+  const log=[];
+  const watch=new BusinessWatch(()=>{},1,undefined,{record:event=>log.push(event)});
   watch.adopt(base,report);
   watch.sync(r,graph().selection,profile);
   for(let n=0;n<300&&watch.state.status!=="done";n++)await new Promise(resolve=>setTimeout(resolve,12));
   assert.equal(requests.length,1);
+  assert.deepEqual(log.map(e=>e.stage),["business-diff","business-review"]);
+  assert.equal(log[1].reviewed,1);
+  assert.equal(log[1].branches,1);
+  assert.equal(log[1].review.backend,"api");
+  assert.equal(log[1].review.requests,1);
+  assert.deepEqual(watch.state.progress.lastBatch,log[1].review);
+  for(const privateText of [product,proposal.title,"request_quote","127.0.0.1"])assert.ok(!JSON.stringify(log).includes(privateText));
   const [q]=requests[0];
   assert.ok(q.graph.anchors.some(a=>a.id==="overview/price/fee"));
   assert.deepEqual(q.graph.downstream.map(t=>t.id),["overview/reply"]);

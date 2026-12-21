@@ -4,6 +4,7 @@ import type {BusinessChange} from "../businessChanges";
 import type {LogicAction,LogicAtlas,LogicLayer} from "../projectLogic";
 import type {SourceRef} from "../model";
 import {LogicPlot,wireKey,type Camera} from "./instrumentPlot";
+import { ReviewDetails, reviewStages } from "./reviewTiming";
 import {withAddition} from "./growthGraph";
 
 type Api=(url:string,method?:string)=>Promise<Response>;
@@ -145,9 +146,11 @@ export function BusinessCanvas({view,snapshot,api,jump,active,modelLabel}:{model
     {progress&&items.length>0&&<span role="status">
       {progress.total>0&&<>AI 已解读 {progress.done}/{progress.total}
         {!!progress.active.length&&" · 本批 "+progress.active.length+" 处"}
+        {progress.phase&&" · "+reviewStages[progress.phase]}
         {!!progress.failed.length&&" · "+progress.failed.length+" 处失败"}</>}
       {items.length>progress.total&&(progress.total?" · ":"")+(items.length-progress.total)+" 处仅本地核对"}
     </span>}
+    {progress?.lastBatch&&changes?.status!=="reading"&&<ReviewDetails time={progress.lastBatch}/>}
     {enabled&&changes?.status==="failed"&&<button onClick={()=>void action("retry")}>重试未完成项</button>}
     {view.localBase!==undefined&&<span className="fc-on">本地规则已更新 · 沿用 R{view.localBase} 结构{snapshot.indexing?" · 正在核对索引":reading?" · 等待 AI 解读":changes?.status==="done"?" · AI 已解读":""}</span>}
     {snapshot.index&&<span title={snapshot.index.parsed.join("、")}>本地解析 {snapshot.index.parsed.length} · 复用 {snapshot.index.reused}</span>}

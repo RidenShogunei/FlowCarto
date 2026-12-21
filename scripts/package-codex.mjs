@@ -21,7 +21,8 @@ async function packageCodex(root) {
   for (const file of await readdir("analyzer")) {
     if (file.endsWith(".py")) await cp(join("analyzer",file),join(scripts,"analyzer",file));
   }
-  await build({entryPoints:{inspect:"src/codexInspect.ts",canvas:"src/codexCanvas.ts"},bundle:true,platform:"node",target:"node22",
+  const icon = (await readFile("media/flowcarto.png")).toString("base64");
+  await build({define:{FLOWCARTO_ICON:JSON.stringify(icon)},entryPoints:{inspect:"src/codexInspect.ts",canvas:"src/codexCanvas.ts"},bundle:true,platform:"node",target:"node22",
     format:"cjs",minify:true,legalComments:"linked",outdir:scripts,outExtension:{".js":".cjs"}});
   await build({entryPoints:["src/view/codexCanvas.tsx"],bundle:true,platform:"browser",target:"chrome120",
     minify:true,define:{"process.env.NODE_ENV":'"production"'},outfile:join(scripts,"viewer.js")});

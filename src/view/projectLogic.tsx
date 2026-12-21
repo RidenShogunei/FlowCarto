@@ -548,7 +548,8 @@ export function ProjectLogic({data,model,live,send,configure}:Props){
                     label={j===0?"源码":""}/>)}</div>
                 </div>
               </li>)}
-            </ol>:<LogicPlot key={key} path={path!} shell={shell} scene={active?.id??entry?.id}
+            </ol>:<LogicPlot key={key} path={path!} shell={shell}
+              onLayout={report=>send({type:"layoutReport",report})} scene={active?.id??entry?.id}
               childrenAt={index=>!!atlas.layers[pathFor(path!,index)]} onContext={index=>{
                 if(!shell)return;
                 if(index===undefined)up();

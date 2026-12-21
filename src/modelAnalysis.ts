@@ -109,8 +109,8 @@ export class ModelAnalysis {
 
   constructor(private profile: ModelProfile | undefined, private readonly publish: (kind?:"progress") => void,
     private readonly request: typeof requestReport | undefined = undefined, private readonly delay = 3000,
-    history?:(id:number)=>Revision|undefined) {
-    this.watch=new BusinessWatch(()=>this.publish(),delay,history);
+    history?:(id:number)=>Revision|undefined, diagnostics?:Pick<import("./scanDiagnostics").ScanDiagnostics,"record">) {
+    this.watch=new BusinessWatch(()=>this.publish(),delay,history,diagnostics);
     this.automatic=new LiveBusiness(delay,(revision,reason)=>{
       if(this.latest!==revision||this.running||this.autoPaused||!this.profile)return;
       const {scope,paths}=this.nextSelection??this.selection;

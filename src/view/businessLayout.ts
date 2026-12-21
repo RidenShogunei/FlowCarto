@@ -1,3 +1,4 @@
+import { edgeTextWidth, type LayoutReason } from "../layoutDiagnostics";
 import type {LogicLayer} from "../projectLogic";
 import type {LogicLayout} from "./logicLayout";
 
@@ -6,12 +7,16 @@ type Point={x:number;y:number};
 
 // Assign every entry the first rank, every result the last. A path that
 // skips a rank gets a real slot in that rank, so it cannot cross a card.
-export function businessLayout(layer:LogicLayer,space:number,height:number):LogicLayout|undefined{
+export function businessLayout(layer:LogicLayer,space:number,height:number,onFallback?:(reason:LayoutReason)=>void):LogicLayout|undefined{
+  const fallback=(reason:LayoutReason)=>{onFallback?.(reason);return undefined;};
   const n=layer.nodes.length;
-  if(n<3||n>24||!layer.nodes.every(n=>n.projectRole)||!layer.edges.length)return;
+  if(n<3)return fallback("small");
+  if(n>24)return fallback("large");
+  if(!layer.nodes.every(n=>n.projectRole))return fallback("role");
+  if(!layer.edges.length)return fallback("empty");
   const incoming=layer.nodes.map(()=>0),next=layer.nodes.map(()=>[] as number[]);
   for(const e of layer.edges){
-    if(!next[e.from]||!next[e.to])return;
+    if(!next[e.from]||!next[e.to])return fallback("endpoint");
     incoming[e.to]++;next[e.from].push(e.to);
   }
   const order=incoming.flatMap((d,i)=>d===0?[i]:[]);
@@ -21,9 +26,10 @@ export function businessLayout(layer:LogicLayer,space:number,height:number):Logi
     if(!--incoming[to])order.push(to);
   }
   const last=Math.max(...levels);
-  if(order.length!==n||last<1||last>8)return;
+  if(order.length!==n)return fallback("cycle");
+  if(last<1||last>8)return fallback("depth");
   for(let i=0;i<n;i++){
-    if(layer.nodes[i].projectRole==="entry"&&levels[i])return;
+    if(layer.nodes[i].projectRole==="entry"&&levels[i])return fallback("entry");
     if(layer.nodes[i].projectRole==="outcome"&&!next[i].length)levels[i]=last;
   }
   const ranks=Array.from({length:last+1},()=>[] as Slot[]);
@@ -41,7 +47,7 @@ export function businessLayout(layer:LogicLayer,space:number,height:number):Logi
     }
     return chain;
   });
-  if(ranks.some(r=>r.length>10))return;
+  if(ranks.some(r=>r.length>10))return fallback("width");
   const place=()=>ranks.forEach(row=>row.forEach((s,i)=>s.v=i));
   const avg=(slots:Slot[],fallback:number)=>slots.length?slots.reduce((sum,t)=>sum+t.v,0)/slots.length:fallback;
   // Stable barycentric sweeps. Keep the ordering with fewest crossings.
@@ -103,7 +109,7 @@ export function businessLayout(layer:LogicLayer,space:number,height:number):Logi
       if(b.id<0)choices.unshift(point(at(b),b.v));
       choices.push(point(mid,(u+v)/2));
     }
-    const label=Math.min(154,Math.max(44,layer.edges[id].label.length*12+14));
+    const label=Math.min(154,Math.max(44,edgeTextWidth(layer.edges[id].label)+14));
     let selected=choices[0],size=14;
     const free=(p:Point,w:number)=>p.x>=w/2+4&&p.x+w/2<=width-4&&
       nodes.every(n=>Math.abs(p.y-n.y)>n.h/2+14||Math.abs(p.x-n.x)>(n.w+w)/2+5)&&

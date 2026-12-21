@@ -1,3 +1,4 @@
+import { ReviewDetails, reviewStages } from "./reviewTiming";
 import type { BusinessChanges, BusinessChange, ChangeTarget } from "../businessChanges";
 import { candidates, factSummary, localRuleText, visibleFact, type Topic } from "../changeTopics";
 import type { Send } from "./sourceControl";
@@ -91,7 +92,7 @@ function stage(live:BusinessChanges,active:boolean){
   if(!active)return p.done?"AI 未开启 · 已有 "+p.done+" 处解读":"AI 未开启";
   if(!live.status)return "AI 暂停";
   if(live.status==="waiting")return "等待合并保存";
-  if(live.status==="reading")return "AI 解读中";
+  if(live.status==="reading")return p.phase?"AI · "+reviewStages[p.phase]:"AI 解读中";
   if(live.status==="failed")return p.timeout?"AI 解读超时":"AI 解读失败";
   return "AI 解读完成";
 }
@@ -133,6 +134,7 @@ export function ChangeBar({full,send,active,target,global}:{full:BusinessChanges
     <button className="lc-reset" disabled={waiting||!!scan?.error||!live.files||live.index==="building"}
       title="以当前代码为新起点，原图及全局累计差异仍会保留"
       onClick={()=>send({type:"startArchitectureRound",revision:live.revision})}>开始新一轮</button>
+    {p?.lastBatch&&live.status!=="reading"&&<ReviewDetails time={p.lastBatch}/>}
   </div>;
 }
 

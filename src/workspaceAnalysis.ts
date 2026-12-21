@@ -44,12 +44,13 @@ function runPython<T>(context: vscode.ExtensionContext, input: unknown) {
   });
 }
 
-function scriptIndex(context: vscode.ExtensionContext, snapshot: Files):Promise<IndexResult> {
+type ScriptResult=IndexResult & {timing?:import("./scriptStructure").ScriptTiming};
+function scriptIndex(context: vscode.ExtensionContext, snapshot: Files):Promise<ScriptResult> {
   const entries = Object.entries(snapshot);
   const files = Object.fromEntries(entries.filter(([file])=>isScript(file)));
   const settings = Object.fromEntries(entries.filter(([file])=>isProjectMetadata(file)));
   if (!Object.keys(files).length) return Promise.resolve({structure:emptyStructure,issues:[]});
-  return scriptWorker<IndexResult>(context,{type:"architecture",files,settings});
+  return scriptWorker<ScriptResult>(context,{type:"architecture",files,settings});
 }
 
 function scriptWorker<T>(context:vscode.ExtensionContext,workerData:object) {
@@ -86,6 +87,7 @@ export class WorkspaceAnalysis implements vscode.Disposable {
   private batchTimer: ReturnType<typeof setTimeout> | undefined;
   private captureQueue = Promise.resolve();
   private queued?:{paths:Map<string,boolean>;reasons:Set<CaptureReason>;generation:number};
+  private firstChangeAt?: number;
   private reading=0;
   get tracking(){
     return {waiting:this.reading+(this.queued?.paths.size??0)+this.dirtyPaths.size,
@@ -192,6 +194,7 @@ export class WorkspaceAnalysis implements vscode.Disposable {
     }
     this.invalidateRecovery();
     if(!this.batchTimer&&!this.queued&&this.session.current())this.onChange();
+    this.firstChangeAt ??= Date.now();
     this.reasons.add(reason);
     clearTimeout(this.quickTimer);
     this.quickTimer = setTimeout(() => void this.capture(), 180);
@@ -203,6 +206,8 @@ export class WorkspaceAnalysis implements vscode.Disposable {
     this.invalidateRecovery();
     const generation = this.scanGeneration;
     if (reason) this.reasons.add(reason);
+    const firstChangeAt=this.firstChangeAt;
+    this.firstChangeAt=undefined;
     const reasons = [...this.reasons];
     this.reasons.clear();
     const paths = new Map(this.dirtyPaths);
@@ -221,12 +226,12 @@ export class WorkspaceAnalysis implements vscode.Disposable {
       this.captureQueue=this.captureQueue.then(async()=>{
         if(this.queued===batch)this.queued=undefined;
         this.reading=paths.size;
-        try{await this.captureProject(this.needsFullScan,paths,[...batch.reasons],batch.generation);}
+        try{await this.captureProject(this.needsFullScan,paths,[...batch.reasons],batch.generation,false,firstChangeAt);}
         finally{this.reading=0;}
       });
     }else{
       this.queued=undefined;
-      this.captureQueue=this.captureQueue.then(()=>this.captureProject(force||this.needsFullScan,paths,reasons,generation));
+      this.captureQueue=this.captureQueue.then(()=>this.captureProject(force||this.needsFullScan,paths,reasons,generation,false,firstChangeAt));
     }
     return this.captureQueue;
   }
@@ -289,7 +294,7 @@ export class WorkspaceAnalysis implements vscode.Disposable {
   }
 
   private async captureProject(force: boolean, paths: ReadonlyMap<string,boolean>, reasons: CaptureReason[],
-    generation: number, confirmEmpty = false) {
+    generation: number, confirmEmpty = false, firstChangeAt?:number) {
     const recovery = reasons.includes("recovery");
     const obsolete = () => this.disposed || (recovery && generation !== this.scanGeneration);
     if (obsolete()) return;
@@ -322,7 +327,7 @@ export class WorkspaceAnalysis implements vscode.Disposable {
       // model evidence. The checkpoint and its source revision remain intact.
       const refreshed=restored && restored.refreshPython ? await this.refreshCachedPython(files,restored.id) : undefined;
       const refreshedScript=restored && restored.refreshScript
-        ? await scriptIndex(this.context,files).catch((error):IndexResult=>({
+        ? await scriptIndex(this.context,files).then(({structure,issues,failed})=>({structure,issues,failed})).catch((error):IndexResult=>({
           structure:emptyStructure,issues:[{file:"",line:1,message:errorText(error)}],failed:true}))
         :undefined;
       if (this.disposed) return;
@@ -339,6 +344,7 @@ export class WorkspaceAnalysis implements vscode.Disposable {
       const captured=this.session.capture(files,inventory,git,restored || undefined,restored?restored.history:undefined);
       const revision=captured ?? previous;
       this.diagnostics.record({stage:"snapshot",outcome:captured ? "captured" : "unchanged",revision:revision?.id,
+        queueMs:firstChangeAt===undefined?undefined:Math.max(0,started-firstChangeAt),
         reasons,elapsedMs:Date.now()-started,changedPaths:paths.size,readAttempts,keptFiles:Object.keys(files).length,
         excluded:inventory.excluded,unavailable:inventory.unavailable.length});
       if (captured) {
@@ -397,15 +403,18 @@ export class WorkspaceAnalysis implements vscode.Disposable {
       (revision.indexing ??= new Set()).add(kind);
       this.onChange();
       let result: IndexResult;
+      let timing: ScriptResult["timing"];
       if (kind === "script") {
         parsedFiles=Object.keys(revision.files).filter(isScript).length;
-        result=await scriptIndex(this.context,revision.files);
+        const {timing:measured,...index}=await scriptIndex(this.context,revision.files);
+        timing=measured;
+        result=index;
       }
       else ({index:result,parsedFiles}=await this.analyzePythonArchitecture(revision.files,force));
       if (!this.disposed) {
         this.session.finishIndex(revision,kind,result);
         this.diagnostics.record({stage,outcome:result.failed ? "failed" : "ready",revision:revision.id,
-          elapsedMs:Date.now()-started,parsedFiles});
+          elapsedMs:Date.now()-started,parsedFiles,...timing});
       }
     } catch (error) {
       if (!this.disposed) {

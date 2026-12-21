@@ -137,7 +137,7 @@ function App(){
   function navigate(path:string){dir(path);turn(0);search("");close();}
   return <main className="fc pl-root">
     <header><img src="/icon.png" alt=""/><strong>FlowCarto</strong>
-      <span className="fc-status" data-on={status==="实时跟随"&&!state.error}>{state.error?"更新暂停":status} · R{data.revision}</span>
+      <span className="fc-status" data-on={status==="实时跟随"&&!state.error}>{state.error?"更新暂停":state.polling&&status==="实时跟随"?"定时同步 · 约 2 秒":status} · R{data.revision}</span>
       <div className="fc-switch">
         <button aria-pressed={business} onClick={()=>switchMode("business")}>{state.business?.enabled&&!business?"AI 业务图 · 运行中":"AI 业务图"}</button>
         <button aria-pressed={!business} onClick={()=>switchMode("source")}>源码图</button>
@@ -163,6 +163,7 @@ function App(){
     </nav>
     <div className="fc-info"><span>{data.files.filter(f=>f.change!=="删除").length} 个文件 · {data.indexing?"正在更新调用关系":data.calls.length+" 处静态调用"}</span>
       {data.index&&<span>解析 {data.index.parsed.length} 个文件 · 复用 {data.index.reused} 个</span>}
+      {data.index?.scriptTiming&&<span>脚本解析 {data.index.scriptTiming.parseMs} ms · 建立类型关系 {data.index.scriptTiming.programMs} ms · 遍历 {data.index.scriptTiming.walkMs} ms</span>}
       <span>更新于 {new Date(data.time).toLocaleTimeString("zh-CN",{hour12:false})}</span>
       {pages>1&&<span><button disabled={!current} onClick={()=>turn(current-1)}>上一页</button> {current+1}/{pages} · {total} 项 <button disabled={current+1>=pages} onClick={()=>turn(current+1)}>下一页</button></span>}
     </div>

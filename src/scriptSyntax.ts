@@ -5,15 +5,35 @@ import ts from "typescript";
 // The codec is pinned to the bundled compiler; incompatible data is a miss.
 export const syntaxVersion=ts.version;
 type Factory={prototype:object};
-const allocator=(ts as unknown as {objectAllocator:Record<string,()=>Factory>}).objectAllocator;
-const prototypes=[Object.prototype,Array.prototype,Map.prototype,null,
-  ...["Node","Token","Identifier","PrivateIdentifier","SourceFile"].map(name=>
-    allocator["get"+name+"Constructor"]().prototype)];
+// Only the optional AST cache depends on these compiler internals. Never
+// probe them when loading the module or when analyzing a Python-only project.
+let cachedPrototypes:(object|null)[]|null|undefined;
+function syntaxPrototypes(){
+  if(cachedPrototypes!==undefined)return cachedPrototypes;
+  try{
+    const allocator=(ts as unknown as {objectAllocator?:Record<string,()=>Factory>}).objectAllocator;
+    const nodes=["Node","Token","Identifier","PrivateIdentifier","SourceFile"].map(name=>{
+      const prototype=allocator?.["get"+name+"Constructor"]?.()?.prototype;
+      if(!prototype||typeof prototype!=="object")throw Error("不支持的语法节点");
+      return prototype;
+    });
+    cachedPrototypes=[Object.prototype,Array.prototype,Map.prototype,null,...nodes];
+  }catch{
+    cachedPrototypes=null;
+  }
+  return cachedPrototypes;
+}
+
+export function syntaxCacheReady(){
+  return syntaxPrototypes()!==null;
+}
 type Value=number|string|boolean|null;
 type Shape=[number,string[]];
 export type ScriptSyntax={shapes:Shape[];rows:Value[][]};
 
 export function packSyntax(source:ts.SourceFile):ScriptSyntax{
+  const prototypes=syntaxPrototypes();
+  if(!prototypes)throw Error("语法缓存不可用");
   const shapes:Shape[]=[],rows:Value[][]=[];
   const ids=new Map<object,number>(),types=new Map<string,number>();
   const pending:object[]=[];
@@ -49,6 +69,8 @@ export function packSyntax(source:ts.SourceFile):ScriptSyntax{
 }
 
 export function unpackSyntax(data:ScriptSyntax,file:string,text:string):ts.SourceFile{
+  const prototypes=syntaxPrototypes();
+  if(!prototypes)throw Error("语法缓存不可用");
   const shapes=data.shapes.map(([type,names])=>{
     if(!Object.hasOwn(prototypes,type))throw Error("无效的节点类型");
     return {type,keys:names.map(name=>{

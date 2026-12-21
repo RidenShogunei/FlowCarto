@@ -7,7 +7,7 @@ export type CanvasFile = {
   change?:"新增"|"修改"|"删除";
 };
 export type CanvasCall = {source:SourceRef;target:SourceRef;label:string};
-export type IndexStats={parsed:string[];reused:number;baselineParsed:string[];error?:string};
+export type IndexStats={scriptTiming?:import("./scriptStructure").ScriptTiming;parsed:string[];reused:number;baselineParsed:string[];error?:string};
 export type CanvasSnapshot = {
   index?:IndexStats;
   project:string; revision:number; time:number;
@@ -21,5 +21,5 @@ export type BusinessView={
   gaps?:string[]; files?:number; total?:number;
   localBase?:number; deferred?:number; depth?:number; retries?:number;
 };
-export type CanvasUpdate = {indexError?:string;modelLabel?:string;business?:BusinessView;snapshot?:CanvasSnapshot;error?:string;serial:number};
+export type CanvasUpdate = {polling?:boolean;indexError?:string;modelLabel?:string;business?:BusinessView;snapshot?:CanvasSnapshot;error?:string;serial:number};
 export type FileText = {current?:string;original?:string};

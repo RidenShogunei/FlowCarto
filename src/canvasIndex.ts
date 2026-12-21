@@ -3,7 +3,7 @@ import {join} from "node:path";
 import {LocalCache,sourceHash} from "./canvasCache";
 import {analyzeSnapshot,parsePython,type PythonResult,type Snapshot} from "./codexAnalysis";
 import {parseScript,scriptStructure} from "./scriptStructure";
-import {packSyntax,syntaxVersion,unpackSyntax} from "./scriptSyntax";
+import {packSyntax,syntaxCacheReady,syntaxVersion,unpackSyntax} from "./scriptSyntax";
 import {digest} from "./businessEvidence";
 import {isScript} from "./workspaceSources";
 import type {Files} from "./session";
@@ -29,6 +29,7 @@ export class CanvasIndex{
   private store:LocalCache<Book>;
   private syntax:LocalCache<Trees>;
   private dirty=false;
+  private scriptTiming?:IndexStats["scriptTiming"];
   error?:string;
   constructor(key:string,notify:(message?:string)=>void,dir=join(homedir(),".flowcarto","codex","indexes")){
     const fault=(message?:string)=>{if(message){this.error=message;notify(message);}};
@@ -48,6 +49,7 @@ export class CanvasIndex{
     if(!this.trees&&(missing(files)||base&&missing(base)))this.trees=(await this.syntax.read())?.map??empty();
   }
   analyze(input:Snapshot,parsed:string[]){
+    this.scriptTiming=undefined;
     const scriptKey=keyOf(input.files,true),pyKey=keyOf(input.files,false);
     return analyzeSnapshot(input,(files,settings)=>{
       const found=this.book.scripts.find(p=>p.key===scriptKey);
@@ -59,17 +61,20 @@ export class CanvasIndex{
       const known=new Set(ids);
       const reusable=new Map(this.book.scripts.flatMap(page=>page.result.files.flatMap((file,i)=>
         known.has(page.ids[i])?[[file.file,file] as const]:[])));
+      const cacheSyntax=ids.length>0&&syntaxCacheReady();
       const build=(reuse:boolean)=>scriptStructure(files,settings,(name,text)=>{
         const id=idOf(name,text);
-        if(reuse&&trees[id]){
+        if(cacheSyntax&&reuse&&trees[id]){
           try{return unpackSyntax(JSON.parse(trees[id]),name,text);}
           catch{delete trees[id];}
         }
         parsed.push(name);
         const source=parseScript(name,text);
-        try{trees[id]=JSON.stringify(packSyntax(source));}catch{delete trees[id];}
+        if(cacheSyntax){
+          try{trees[id]=JSON.stringify(packSyntax(source));}catch{delete trees[id];}
+        }
         return source;
-      },reuse?reusable:undefined);
+      },reuse?reusable:undefined,time=>{if(ids.length)this.scriptTiming=time;});
       let result:ReturnType<typeof scriptStructure>;
       try{result=build(true);}
       catch{
@@ -102,7 +107,7 @@ export class CanvasIndex{
   }
   finish(snapshot:Snapshot,base:Files|undefined,parsed:string[],baselineParsed:string[]):IndexStats{
     const files=Object.keys(snapshot.files).filter(f=>isScript(f)||f.endsWith(".py"));
-    const stats={parsed,reused:files.length-new Set(parsed).size,baselineParsed,error:this.error};
+    const stats={scriptTiming:this.scriptTiming,parsed,reused:files.length-new Set(parsed).size,baselineParsed,error:this.error};
     const keep=<T>(pages:Page<T>[],script:boolean)=>{
       const keys=new Set([keyOf(snapshot.files,script),...(base?[keyOf(base,script)]:[])]);
       return pages.filter(p=>keys.has(p.key));

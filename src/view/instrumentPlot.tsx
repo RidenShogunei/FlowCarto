@@ -1,4 +1,5 @@
-import {useLayoutEffect,useId,useMemo,useRef,useState} from "react";
+import { layoutReasons, type LayoutReason, type LayoutReport } from "../layoutDiagnostics";
+import {useEffect,useLayoutEffect,useId,useMemo,useRef,useState} from "react";
 import {flushSync} from "react-dom";
 import {type LogicLayer,type LogicAction,type LogicWire} from "../projectLogic";
 import {logicLayout,liveLogicLayout,projectLayout} from "./logicLayout";
@@ -42,7 +43,8 @@ function Context({shell,select}:{shell:Housing;select:(index?:number)=>void}){
   </div>;
 }
 
-export function LogicPlot({layer,selected,onNode,onWire,hasChange,affected,changeFocus,candidate,changeLabel,changeSummary,center,camera,partial,path,shell,onContext,scene,childrenAt}:{
+export function LogicPlot({layer,selected,onNode,onWire,hasChange,affected,changeFocus,candidate,changeLabel,changeSummary,center,camera,partial,path,shell,onContext,scene,childrenAt,onLayout}:{
+  onLayout?:(report:LayoutReport)=>void;
   camera:Camera;partial:boolean;path:string;shell?:Housing;onContext:(index?:number)=>void;
   layer:LogicLayer;selected?:string;onNode:(i:number)=>void;onWire:(i:number)=>void;
   hasChange:(item:LogicAction|LogicWire)=>boolean;affected:(item:LogicAction)=>boolean;
@@ -67,12 +69,31 @@ export function LogicPlot({layer,selected,onNode,onWire,hasChange,affected,chang
   const graph={...layer,edges:edgeList.map(i=>layer.edges[i])};
   const topology=JSON.stringify([graph.nodes.map(n=>[nameKey(n),n.projectRole]),graph.edges.map(e=>[e.from,e.to,e.label])]);
   const space=size.w-8,height=size.h-12;
-  const drawing=useMemo(()=>{
-    if(compact)return machineLayout(graph,space,height);
-    if(camera.projectSlots&&(space>=640||!partial))return projectLayout(graph,space,camera.projectSlots,height,!partial);
-    if(camera.slots)return liveLogicLayout(graph,space,camera.slots);
-    return logicLayout(graph,space,true,height);
-  },[camera,topology,space,height,partial,compact]);
+  const {drawing,report}=useMemo(()=>{
+    const started=performance.now();
+    let reason:LayoutReason="normal";
+    const draw=()=>{
+      if(compact){reason="components";return machineLayout(graph,space,height);}
+      if(camera.projectSlots&&(space>=640||!partial)){
+        reason="fixed";
+        return projectLayout(graph,space,camera.projectSlots,height,!partial);
+      }
+      if(camera.slots){reason="fixed";return liveLogicLayout(graph,space,camera.slots);}
+      return logicLayout(graph,space,true,height,value=>{reason=value;});
+    };
+    const drawing=draw();
+    const report:LayoutReport={reason,elapsedMs:Math.round(performance.now()-started),
+      nodes:graph.nodes.length,edges:graph.edges.length,collapsed:drawing.wires.filter(w=>w.w===14).length};
+    return {drawing,report};
+  },[camera,topology,space,height,partial,compact,graph.business]);
+  const sent=useRef<LayoutReport|undefined>(undefined);
+  useEffect(()=>{
+    if(!onLayout||!layer.business||sent.current===report)return;
+    sent.current=report;
+    onLayout(report);
+  },[report,onLayout,layer.business]);
+  const reason=layoutReasons[report.reason];
+  const hint=["fixed","components","normal"].includes(report.reason)?reason:"备用布局 · "+reason;
   const fit=Math.min(space/drawing.width,height/drawing.height);
   const auto=Math.min(1,Math.max(layer.business ? .83 : .9,fit));
   const minimum=Math.max(.3,Math.min(.8,fit));
@@ -203,7 +224,7 @@ export function LogicPlot({layer,selected,onNode,onWire,hasChange,affected,chang
         title="同时显示类型、导入和导出的静态依赖" onClick={()=>{camera.deps=!deps;dependencies(!deps);}}><i/>静态依赖</button>}
       <span title={detail}>{detail??(machine?"选择组件查看内部结构":layer.edges.length?"点击连线查看依据":layer.nodes.some(n=>n.part==="flow")?"选择流程查看本组件参与的步骤":layer.nodes.some(n=>n.icon)?"选择文件或组件查看实现":"按源码位置排列")}</span>
       <div className="pl-zoom"><button type="button" aria-label="缩小" disabled={scale<=minimum} onClick={()=>magnify((scale-.1)/auto)}>−</button>
-        <button type="button" aria-label="恢复缩放" onClick={()=>magnify(1/auto)}>{Math.round(scale*100)}%</button>
+        <button type="button" title={hint+" · "+report.elapsedMs+" ms · 折叠标签 "+report.collapsed+" 个"} aria-label="恢复缩放" onClick={()=>magnify(1/auto)}>{Math.round(scale*100)}%</button>
         <button type="button" aria-label="放大" disabled={scale>=1.75} onClick={()=>magnify((scale+.1)/auto)}>＋</button>
         <button type="button" title="适合窗口" aria-label="适合窗口" onClick={()=>{magnify(Math.min(1,fit)/auto);box.current?.scrollTo(0,0);}}><Icon name="focus"/></button></div>
     </div>
