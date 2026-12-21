@@ -6,6 +6,7 @@ import type { RuleChange, StructureLink } from "./architecture";
 import { selectedFiles } from "./agentSources";
 import { samePathScope, validPathScope } from "./analysisScope";
 import { digest, restrictedLine } from "./businessEvidence";
+import { credentialLiteral } from "./restrictedLine";
 import type { BusinessNode } from "./businessModel";
 import type { ModelReport, ModelScopeSelection, SourceRef } from "./model";
 import { collectStructures, owner } from "./programSlices";
@@ -120,14 +121,17 @@ export function sameSelection(report: ModelReport, current: ModelScopeSelection)
 const contains = (ref: SourceRef, file: string, begin: number, end: number) =>
   ref.file === file && ref.line <= end && ref.endLine >= begin;
 const inside = (outer: string, child: string) => child === outer || child.startsWith(outer + "/");
-function redacted(line: string) {
-  return restrictedLine(line) || /bearer\s+\S+|-----BEGIN|\b(?:key|token)\s*[:=]/i.test(line);
-}
 function preview(lines: string[], start: number, length: number) {
   return lines
     .slice(start - 1, start - 1 + Math.min(length, 8))
-    .map((s) => (redacted(s) ? "[敏感行已隐藏]" : s.slice(0, 240)))
+    .map((s) => (credentialLiteral(s) ? "[凭据值已隐藏]" : s.slice(0, 240)))
     .join("\n");
+}
+// A declaration-only outline cannot describe a changed rule inside a long
+// function. Keep bounded, ordered samples in that case, including both ends.
+function sampleChange(lines: string[]) {
+  const block = lines.join("\n");
+  return block.length <= 1800 ? lines : [block.slice(0, 900), "…", block.slice(-900)];
 }
 function enclosing(index: Index, file: string, line: number) {
   const point = { file, line, endLine: line };
@@ -394,7 +398,12 @@ export class BusinessBaseline {
     };
   }
 
-  compare(current: Revision, history?: (id: number) => Revision | undefined, base = this.revision) {
+  compare(
+    current: Revision,
+    history?: (id: number) => Revision | undefined,
+    base = this.revision,
+    fullSource = false,
+  ) {
     const items: BusinessChange[] = [],
       questions: LocalQuestion[] = [];
     if (base === current) {
@@ -532,7 +541,7 @@ export class BusinessBaseline {
         if (attachment) item.structure = attachment.title;
         hints.set(key, { field, symbol: enclosing(this.index, file, mapped.line)?.name });
         items.push(item);
-        if (unavailable || schema || attachment) {
+        if (unavailable || schema || (attachment && this.selection.scope !== "all" && !fullSource)) {
           item.localReason = unavailable
             ? "文件暂不可读"
             : schema
@@ -540,13 +549,15 @@ export class BusinessBaseline {
               : "评测工具仅在本机识别";
           continue;
         }
-        const previous = oldLines.slice(os - 1, os - 1 + ol),
-          updated = newLines.slice(ns - 1, ns - 1 + nl);
-        if (previous.some(redacted) || updated.some(redacted)) {
-          item.localReason = "含敏感行，未发送给模型";
+        const include = (line: string) => fullSource || !credentialLiteral(line);
+        const previous = oldLines.slice(os - 1, os - 1 + ol).filter(include),
+          updated = newLines.slice(ns - 1, ns - 1 + nl).filter(include);
+        const masked = previous.length !== ol || updated.length !== nl;
+        if (masked && ((ol && !previous.some((s) => s.trim())) || (nl && !updated.some((s) => s.trim())))) {
+          item.localReason = "仅含凭据值，可选择原样发送改动";
           continue;
         }
-        const finding = facts?.(item);
+        const finding = !masked && facts?.(item);
         if (finding) {
           item.fact = finding.fact;
           if (
@@ -561,7 +572,7 @@ export class BusinessBaseline {
             if (skipped.length) item.skipped = skipped;
           }
         }
-        if (item.recent && edit.previous && edit.range) {
+        if (!masked && item.recent && edit.previous && edit.range) {
           const recent = edit.previous === base ? facts : fileFacts(edit.previous, current, file, [edit.range]);
           item.recent.fact = recent?.(item.recent)?.fact;
         }
@@ -573,21 +584,24 @@ export class BusinessBaseline {
           item.direct = item.direct.map(withRoot);
           item.possible = item.possible.map(withRoot);
         }
-        const large = coarse || ol > 32 || nl > 32 || previous.join("").length + updated.join("").length > 3200;
-        const left = large ? outline(previous) : previous,
-          right = large ? outline(updated) : updated;
-        if (
-          large &&
-          (JSON.stringify(left) === JSON.stringify(right) || (ol && !left.length) || (nl && !right.length))
-        ) {
-          item.localReason = "差异较大，缺少可单独核对的函数变化";
-          continue;
-        }
-        if (large) item.outline = true;
+        const length = previous.join("\n").length + updated.join("\n").length;
+        const large = coarse || ol > 32 || nl > 32 || length > 3200;
+        const summarize = large && !fullSource;
+        const beforeNames = summarize ? outline(previous) : [],
+          afterNames = summarize ? outline(updated) : [];
+        const namesOnly =
+          summarize &&
+          (!ol || beforeNames.length) &&
+          (!nl || afterNames.length) &&
+          JSON.stringify(beforeNames) !== JSON.stringify(afterNames);
+        const sampled = !namesOnly && length > (fullSource ? 12000 : 3200);
+        const left = namesOnly ? beforeNames : sampled ? sampleChange(previous) : previous,
+          right = namesOnly ? afterNames : sampled ? sampleChange(updated) : updated;
+        if (namesOnly) item.outline = true;
         const context = large
           ? []
           : [...oldLines.slice(Math.max(0, os - 4), os - 1), ...oldLines.slice(os - 1 + ol, os + ol + 2)]
-              .filter((l) => !redacted(l))
+              .filter(include)
               .map((l) => l.slice(0, 200));
         const candidates = item.possible.length
           ? item.possible.slice(0, 8).map((t) => ({ id: t.id, title: t.title, why: t.why }))
@@ -597,15 +611,18 @@ export class BusinessBaseline {
                 .slice(0, 12)
                 .map((e) => ({ id: e.id, title: e.node.title, why: "仅供选择上级，未发现引用" }))
             : [];
-        const constants = large ? [] : numericContext(oldLines, oldText + " " + newText);
+        const constants = large || masked ? [] : numericContext(oldLines, oldText + " " + newText);
         const graph =
-          !large && !missing.length && !current.inventory?.byteLimitReached
+          !large && !masked && !attachment && !missing.length && !current.inventory?.byteLimitReached
             ? patches.forChange(item, updated)
             : undefined;
         const input = JSON.stringify({
           file,
           before: left,
           after: right,
+          ...(masked && { omittedCredentialLines: true }),
+          ...(sampled && { sampled: true }),
+          ...(attachment && { auxiliary: "evaluation" }),
           outline: item.outline,
           context,
           graph: graph && graphInput(graph),

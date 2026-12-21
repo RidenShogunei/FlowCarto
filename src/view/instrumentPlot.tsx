@@ -5,6 +5,8 @@ import { type LogicLayer, type LogicAction, type LogicWire } from "../projectLog
 import { logicLayout, liveLogicLayout, projectLayout } from "./logicLayout";
 import { machineLayout } from "./machineLayout";
 import { Icon } from "./instruments";
+import { businessRoutes, isolateRoute } from "./businessRoutes";
+import { RouteOverview } from "./routeOverview";
 
 export type Camera = {
   x: number;
@@ -13,6 +15,7 @@ export type Camera = {
   deps?: boolean;
   slots?: Map<string, number>;
   projectSlots?: Map<string, number>;
+  route?: string;
 };
 export const nameKey = (node: LogicAction) => node.id ?? node.title;
 export const wireKey = (layer: LogicLayer, e: LogicWire) =>
@@ -96,7 +99,65 @@ function Context({ shell, select }: { shell: Housing; select: (index?: number) =
   );
 }
 
-export function LogicPlot({
+export function LogicPlot(props: Parameters<typeof ExpandedPlot>[0]) {
+  const { layer, camera } = props;
+  const routes = props.path === "project" ? businessRoutes(layer) : [];
+  const [view, setView] = useState(camera.route);
+  const subCamera = useRef(new Map<string, Camera>());
+  if (!routes.length) return <ExpandedPlot {...props} />;
+  const key = (i: number) => (i < 0 ? "other" : "entry/" + layer.nodes[i].title);
+  const choose = (next?: string) => {
+    camera.route = next;
+    setView(next);
+  };
+  const current = routes.find((r) => key(r.entry) === view);
+  const all = view === "all";
+  const selected = current && current.entry >= 0 ? layer.nodes[current.entry].title : "其他接入与新增";
+  const active = current && isolateRoute(layer, current.ids);
+  if (current && view && !subCamera.current.has(view)) subCamera.current.set(view, { x: 0, y: 0, zoom: 1 });
+  return (
+    <section className="br-frame">
+      <div className="br-toolbar">
+        <strong>{current ? selected : all ? "全部连线" : "全局业务 · " + routes.length + " 组"}</strong>
+        {(current || all) && <button onClick={() => choose()}>返回业务总览</button>}
+        {!all && <button onClick={() => choose("all")}>全部连线</button>}
+      </div>
+      {all ? (
+        <ExpandedPlot key="all" {...props} />
+      ) : current && active ? (
+        <ExpandedPlot
+          {...props}
+          key={view}
+          camera={subCamera.current.get(view!)!}
+          layer={active.layer}
+          hasChange={(item) =>
+            "from" in item
+              ? props.hasChange(layer.edges[active.wireIds[active.layer.edges.indexOf(item)]])
+              : props.hasChange(item)
+          }
+          onNode={(i) => props.onNode(current.ids[i])}
+          onWire={(i) => props.onWire(active.wireIds[i])}
+          onContext={(i) => props.onContext(i === undefined ? undefined : current.ids[i])}
+          childrenAt={(i) => props.childrenAt(current.ids[i])}
+        />
+      ) : (
+        <RouteOverview
+          layer={layer}
+          routes={routes}
+          inspect={props.onNode}
+          open={(i) => choose(key(routes[i].entry))}
+          hasChange={props.hasChange}
+          affected={props.affected}
+          summary={props.changeSummary}
+          label={props.changeLabel}
+          selected={props.selected}
+        />
+      )}
+    </section>
+  );
+}
+
+function ExpandedPlot({
   layer,
   selected,
   onNode,

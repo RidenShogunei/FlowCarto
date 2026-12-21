@@ -381,6 +381,7 @@ export interface ModelProgressUpdate {
 }
 
 export interface ModelView {
+  fullSource?: boolean;
   localModules?: import("./businessGrowth").BusinessAddition[];
   automatic?: import("./liveBusiness").LiveDecision;
   liveChanges?: import("./businessChanges").BusinessChanges;
@@ -420,6 +421,7 @@ export type ViewMessage =
   | ({ type: "openEditor" } & ProjectLocation)
   | { type: "selectWorkspace" }
   | { type: "startArchitectureRound"; revision?: number }
+  | { type: "fullChangeSource"; target: number; enabled: boolean }
   | { type: "compareArchitecture"; revision: number; base: number | null; end: number | null }
   | { type: "workbenchTheme"; theme: string }
   | {

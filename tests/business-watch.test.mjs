@@ -795,14 +795,20 @@ test("a manual boundary survives restore, further saves and a revert relative to
   assert.equal(state(restored, five).round.files, 2);
 });
 
-test("an auxiliary evaluation entry needs evidence, respects exclusions and stays local", () => {
+test("an auxiliary evaluation entry respects product scope and can be reviewed separately from product code", () => {
   const file = "evals/quality_benchmark.py";
   const content =
     "from order import ship\ncases = load_cases()\nif __name__ == '__main__':\n    compare(ship(5), cases)\n" +
     "# case\n".repeat(120);
   const r = rev(2, 1, { [file]: content });
   const result = new BusinessBaseline(base, report).compare(r);
-  assert.equal(result.questions.length, 0);
+  assert.equal(result.questions.length, report.scope.group === "all" ? 1 : 0);
+  const questions = new BusinessBaseline(base, report).compare(r, undefined, base, true).questions;
+  assert.equal(questions.length, 1);
+  assert.equal(JSON.parse(questions[0].input).auxiliary, "evaluation");
+  assert.equal(questions[0].graph, undefined);
+  const all = new BusinessBaseline(base, { ...report, scope: { ...report.scope, group: "all" } }).compare(r);
+  assert.equal(JSON.parse(all.questions[0].input).auxiliary, "evaluation");
   const [item] = result.state.items;
   assert.equal(item.attachment.type, "evaluation");
   assert(item.attachment.external);
@@ -933,4 +939,17 @@ test("partial replies do not block later batches and only missing rows are retri
   assert.equal(new Set(batches.slice(0, -1).flat()).size, 25);
   assert.deepEqual(batches.at(-1), batches[0].slice(1, 3));
   assert.equal(state(m, r).progress.done, 25);
+});
+
+test("ordinary token variables and authorization tests are analysed; credential handling is per review", () => {
+  const graph = new BusinessBaseline(base, report);
+  const sample =
+    "def authorize(key, token):\n    return lookup(key=key, token=token)\n# https://docs.example.com\napi_key = 'fixture-secret'\n";
+  const edit = rev(7, 1, { "new_rules.py": sample });
+  const ordinary = graph.compare(edit);
+  const input = JSON.stringify(ordinary.questions);
+  assert.match(input, /lookup/);
+  assert.doesNotMatch(input, /fixture-secret/);
+  assert.match(JSON.stringify(graph.compare(edit, undefined, base, true).questions), /fixture-secret/);
+  assert.doesNotMatch(JSON.stringify(graph.compare(edit).questions), /fixture-secret/);
 });

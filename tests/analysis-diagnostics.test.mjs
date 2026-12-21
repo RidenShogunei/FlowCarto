@@ -14,6 +14,9 @@ const code = await build({
       "view/logicLayout",
       "view/reviewTiming",
       "view/businessLayout",
+      "view/businessRoutes",
+      "view/reviewTargets",
+      "view/instrumentPlot",
       "canvasIndex",
       "scriptSyntax",
       "scriptStructure",
@@ -43,6 +46,10 @@ function load(compiler) {
 const {
   ReviewClock,
   AnalysisProgress,
+  businessRoutes,
+  isolateRoute,
+  reviewTargets,
+  LogicPlot,
   ReviewDetails,
   edgeTextWidth,
   logicLayout,
@@ -244,4 +251,88 @@ test("syntax cache fails closed when compiler internals disappear, while imports
     assert.throws(() => compat.unpackSyntax({}), /语法缓存不可用/);
     assert.equal(reads, 1);
   }
+});
+
+test("multi-entry overviews group real routes without folding a return into another entry or losing new branches", () => {
+  const node = (id, projectRole) => ({ id, title: id, rule: id + " detail", projectRole, evidence: [] });
+  const nodes = [
+    node("submit", "entry"),
+    node("validate", "responsibility"),
+    node("receipt", "outcome"),
+    node("ask", "entry"),
+    node("lookup", "responsibility"),
+    node("answer", "outcome"),
+    node("check", "entry"),
+    node("evaluate", "responsibility"),
+    node("result", "outcome"),
+    { ...node("audit"), addition: "branch" },
+  ];
+  const edges = [
+    [0, 1],
+    [1, 2],
+    [3, 4],
+    [4, 5],
+    [6, 7],
+    [7, 8],
+    [5, 3],
+    [1, 4],
+  ].map(([from, to], i) => ({ from, to, resume: i === 6, kind: "condition", label: String(i), evidence: [] }));
+  const layer = { business: true, nodes, edges };
+  const rows = businessRoutes(layer);
+  assert.deepEqual(
+    rows.map((r) => r.entry),
+    [0, 3, 6, -1],
+  );
+  assert.equal(new Set(rows.flatMap((r) => r.ids)).size, nodes.length);
+  assert.ok(!rows[0].ids.includes(3));
+  const branch = isolateRoute(layer, rows[1].ids);
+  assert.deepEqual(branch.wireIds, [2, 3, 6]);
+  assert.deepEqual(
+    branch.layer.edges.map((e) => [e.from, e.to]),
+    [
+      [0, 1],
+      [1, 2],
+      [2, 0],
+    ],
+  );
+  const html = renderToStaticMarkup(
+    createElement(LogicPlot, {
+      camera: { x: 0, y: 0, zoom: 1 },
+      layer,
+      path: "project",
+      hasChange: (n) => n.id === "validate",
+      affected: () => false,
+      onNode: () => {},
+      changeSummary: () => "数量改为按件计算",
+    }),
+  );
+  assert.match(html, /全局业务/);
+  assert.match(html, /数量改为按件计算/);
+  assert.match(html, /其他接入与新增/);
+  assert.match(html, /全部连线/);
+  assert.equal(businessRoutes({ ...layer, nodes: nodes.slice(0, 5) }).length, 0);
+});
+
+test("a newer map retains the comparison while refusing a recycled node id", () => {
+  const target = { id: "overview/a", title: "确认订单", why: "依据" };
+  const after = { file: "orders.ts", line: 9, endLine: 10, revision: 7 };
+  const changes = { base: 1, revision: 7, items: [{ direct: [target], possible: [], after }] };
+  const atlas = {
+    revision: 7,
+    layers: {
+      project: {
+        nodes: [
+          { id: "overview/a", title: "历史查询", evidence: [] },
+          { id: "overview/b", title: "确认订单", evidence: [] },
+          { id: "overview/c", title: "发货", evidence: [after] },
+        ],
+      },
+    },
+  };
+  const mapped = reviewTargets(atlas, changes);
+  assert.deepEqual(
+    mapped.items[0].direct.map((t) => t.id),
+    ["overview/b", "overview/c"],
+  );
+  assert.equal(changes.items[0].direct[0].id, "overview/a");
 });

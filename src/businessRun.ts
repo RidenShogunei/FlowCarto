@@ -13,6 +13,7 @@ import { anchorKey, BusinessEvidence, digest, location, type Packet } from "./bu
 import { reviewRetry } from "./reviewRetry";
 import {
   askBusiness,
+  BusinessConnectivityError,
   BusinessValidationError,
   messagesFor,
   parseBusiness,
@@ -191,9 +192,11 @@ export class BusinessRun {
         // Reconstruct the exact older evidence selection and prompt only
         // when a paused overview predates cross-turn analysis.
         if (this.fingerprint(packet, task) !== item.fingerprint || !this.valid(item, packet)) {
-          if (task.focus) throw Error("业务图证据已变化。");
-          const legacy = this.legacyOverview();
-          if (legacy.fingerprint !== item.fingerprint || !this.valid(item, legacy.packet))
+          if (
+            !this.previousPackets(task).some(
+              ({ fingerprint, packet }) => fingerprint === item.fingerprint && this.valid(item, packet),
+            )
+          )
             throw Error("业务图证据已变化。");
         }
         this.state.tasks[task.id] = this.reuse(item);
@@ -241,9 +244,17 @@ export class BusinessRun {
   private fingerprint(p: Packet, t: Task) {
     return digest(JSON.stringify(messagesFor(p, t.focus)));
   }
-  private legacyOverview() {
-    const packet = this.evidence.packet([], [], undefined, true);
-    return { packet, fingerprint: digest(JSON.stringify(messagesFor(packet, undefined, undefined, false, true))) };
+  private previousPackets(task: Task) {
+    const f = task.focus;
+    return (f ? ["2.9.0" as const] : ["2.9.0" as const, true]).map((version) => {
+      const packet = this.evidence.packet(
+        f?.node.inspect,
+        f?.ancestors.flatMap((n) => n.evidence),
+        undefined,
+        version,
+      );
+      return { packet, fingerprint: digest(JSON.stringify(messagesFor(packet, f, undefined, false, version))) };
+    });
   }
   private valid(item: Checked, p: Packet) {
     const points = new Set([...p.lines.values()].map(location));
@@ -286,9 +297,15 @@ export class BusinessRun {
         let fingerprint = this.fingerprint(packet, task);
         const stable = task.focus ? branchKey(packet, task.focus) : undefined;
         let cached = this.previous.get(fingerprint) ?? (stable ? this.previous.get(stable) : undefined);
-        if (!cached && !task.focus) {
-          ({ packet, fingerprint } = this.legacyOverview());
-          cached = this.previous.get(fingerprint);
+        if (!cached) {
+          for (const prior of this.previousPackets(task)) {
+            const match = this.previous.get(prior.fingerprint);
+            if (!match) continue;
+            packet = prior.packet;
+            fingerprint = prior.fingerprint;
+            cached = match;
+            break;
+          }
         }
         if (!cached || !this.valid(cached, packet)) continue;
         this.state.tasks[task.id] = { ...this.reuse(cached), fingerprint, stable };
@@ -448,7 +465,9 @@ export class BusinessRun {
       const sent = compact ? this.prepare(task, packet) : packet;
       const message = focus
         ? (this.state.gaps[id] ? "正在修正 · " : "正在核对 · ") + focus.node.title
-        : "正在归纳全局业务、关键判断与结果";
+        : this.state.gaps[id]
+          ? "正在修正业务总图 · " + this.state.gaps[id]
+          : "正在归纳全局业务、关键判断与结果";
       progress({ phase: "generating", message });
       // Show the packet as soon as it is prepared. It is not checkpointed
       // as a completed read until the provider has actually responded.
@@ -513,7 +532,8 @@ export class BusinessRun {
         delete this.state.gaps[id];
         this.stalled.delete(id);
       } catch (error) {
-        if (focus && error instanceof BusinessValidationError) repair.add(id);
+        if (error instanceof BusinessValidationError && (focus || error instanceof BusinessConnectivityError))
+          repair.add(id);
         else repair.delete(id);
         const reason = error instanceof Error ? error.message : "结果无法核对。";
         this.state.gaps[id] = reason.slice(0, 220);

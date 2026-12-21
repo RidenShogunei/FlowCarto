@@ -25,6 +25,8 @@ export type CanvasSnapshot = {
   indexing?: boolean;
 };
 export type BusinessView = {
+  fullSource?: boolean;
+  retryBuild?: boolean;
   restored?: boolean;
   imported?: boolean;
   cacheError?: string;

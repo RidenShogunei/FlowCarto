@@ -97,7 +97,12 @@ export class CanvasBusiness {
     return this.latest;
   }
   get view() {
-    return { ...this.state, changes: this.watch.state ?? this.early, depth: this.depth };
+    return {
+      ...this.state,
+      fullSource: this.watch.fullSource,
+      changes: this.watch.state ?? this.early,
+      depth: this.depth,
+    };
   }
   private emit(source?: Revision["files"]) {
     this.send(this.view, source);
@@ -113,9 +118,8 @@ export class CanvasBusiness {
       latest.inventory?.unavailable.length
     )
       return;
-    const progress = this.watch.state?.progress;
     const review =
-      this.initial && this.initial.revision.id < base.revision.id && progress && progress.done < progress.total
+      this.initial && this.initial.revision.id < base.revision.id
         ? { baseline: snapshot(this.initial.revision), report: this.initial.report }
         : undefined;
     if (this.stamp?.id !== latest.id) this.stamp = { id: latest.id, hash: sourceHash(latest.files) };
@@ -123,6 +127,8 @@ export class CanvasBusiness {
       baseline: snapshot(base.revision),
       report: base.report,
       review,
+      round: this.watch.roundSource && snapshot(this.watch.roundSource),
+      retryBuild: this.state.retryBuild ? this.state.error : undefined,
       draft: this.draft === base.report.business ? undefined : this.draft,
       depth: this.depth,
       notes: this.watch.savedNotes(),
@@ -131,7 +137,7 @@ export class CanvasBusiness {
       last: this.stamp,
     });
   }
-  restored(data: StoredMap, base: Revision, current: Revision, time: number, review?: Revision) {
+  restored(data: StoredMap, base: Revision, current: Revision, time: number, review?: Revision, round?: Revision) {
     const atlas = cachedView(data);
     this.stamp = data.last;
     this.checkpoint = { revision: base, report: data.report };
@@ -146,12 +152,14 @@ export class CanvasBusiness {
       verified: 0,
       tasks: 0,
       restored: true,
+      retryBuild: !!data.retryBuild,
+      error: data.retryBuild,
       imported: data.imported,
       cachedAt: time,
       atlas,
     };
     this.metrics(data.report);
-    this.watch.adopt(this.initial.revision, this.initial.report, data.notes);
+    this.watch.adopt(this.initial.revision, this.initial.report, data.notes, round);
     this.automatic = data.follow;
     if (data.follow) {
       try {
@@ -208,6 +216,20 @@ export class CanvasBusiness {
     this.watch.sync(this.latest, selection, this.profile);
     this.emit();
   }
+  startRound(id: number) {
+    const current = this.latest;
+    if (!current || current.id !== id || this.watch.state?.incomplete || this.watch.state?.index !== "ready")
+      return;
+    this.watch.startRound(current);
+    this.watch.sync(current, selection, this.profile);
+    this.persist();
+    this.emit();
+  }
+  setFullSource(enabled: boolean) {
+    this.watch.setFullSource(enabled);
+    if (this.latest) this.watch.sync(this.latest, selection, this.profile);
+    this.emit();
+  }
   private metrics(report: ModelReport) {
     const coverage = report.coverage,
       analysis = coverage?.analysis;
@@ -234,7 +256,7 @@ export class CanvasBusiness {
   // current. A fast snapshot is replaced atomically when indexing finishes.
   preview(files: Revision["files"], id: number): BusinessView | undefined {
     const base = this.initial?.revision ?? this.started;
-    if (!base || !this.profile || this.state.previousModel) return;
+    if (!base || !this.profile || this.state.previousModel || this.watch.roundSource) return;
     const edits = ruleEdits(base, files, id);
     if (!edits) return;
     const report = this.initial?.report;
@@ -268,8 +290,9 @@ export class CanvasBusiness {
     // Provider consent belongs to the connection. The verified map, sources,
     // accepted notes and pending child tasks still belong to this workspace.
     this.pause();
+    this.setFullSource(false);
     this.state.previousModel = !!this.state.atlas;
-    this.state.error = undefined;
+    if (!this.state.retryBuild) this.state.error = undefined;
     this.state.rounds = 0;
     this.state.retries = 0;
     this.emit();
@@ -283,6 +306,8 @@ export class CanvasBusiness {
       setCliWorkspaceTrust(() => !!this.profile);
       this.state.enabled = true;
       this.state.previousModel = false;
+      if (this.state.retryBuild) expand ??= "review";
+      this.state.retryBuild = false;
       this.state.error = undefined;
       if (!this.initial) this.started = this.latest;
       const pending = this.checkpoint?.report.coverage?.analysis?.remainingTasks;
@@ -380,8 +405,8 @@ export class CanvasBusiness {
       this.checkpoint = this.initial;
       this.draft = this.initial.report.business;
     }
-    if (!this.profile || this.request) return;
-    const changes = this.watch.state;
+    if (!this.profile || this.request || (this.state.retryBuild && !explicit)) return;
+    const changes = this.watch.state?.round ?? this.watch.state;
     const ruleChanged =
       !changes?.impact?.patchable && changes?.items.some((item) => item.direct.length && !item.localReason);
     if (
@@ -517,9 +542,24 @@ export class CanvasBusiness {
       );
       if (!current()) return;
       const report = result.report;
-      if (!report.project) throw Error(report.coverage?.analysis?.gaps[0]?.reason ?? "尚未得到可核对的业务图");
+      if (!report.project) {
+        this.state.retryBuild = true;
+        const problem = report.coverage?.analysis?.gaps[0]?.reason ?? "尚未得到可核对的业务图";
+        if (!this.initial) throw Error(problem);
+        this.stopBuild();
+        this.state.error = problem + " 已保留原图，改动解读继续运行。";
+        this.watch.sync(this.latest!, selection, this.profile);
+        this.persist();
+        this.emit();
+        return;
+      }
       this.state.busy = undefined;
       publish(report, true);
+      if (report.coverage?.analysis?.remainingTasks) {
+        this.state.retryBuild = true;
+        this.state.error = report.coverage.analysis.gaps[0]?.reason ?? "还有未核对的分支。";
+        this.persist();
+      }
       this.request = undefined;
       this.running = undefined;
       if (this.latest !== requested) this.sync(false);
@@ -527,6 +567,7 @@ export class CanvasBusiness {
     } catch (error) {
       if (!current()) return;
       if (run.snapshot().tasks.overview) this.draft = carryInputs(run.snapshot(), previousDraft);
+      this.state.retryBuild = true;
       this.fail(error);
     }
   }

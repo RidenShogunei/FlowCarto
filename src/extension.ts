@@ -668,6 +668,10 @@ class Workbench implements vscode.Disposable {
       case "modelCancel":
         this.modelAnalysis.cancelGeneration();
         break;
+      case "fullChangeSource":
+        if (this.session.isLive && vscode.workspace.isTrusted)
+          this.modelAnalysis.setFullSource(message.enabled === true, message.target);
+        break;
       case "modelAuto": {
         const paths = validPathScope(message.paths);
         if (

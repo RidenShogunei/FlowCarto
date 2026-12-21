@@ -161,6 +161,16 @@ async function monitor(root: string) {
         review &&
         reviewInput &&
         canvasRevision(review.id, reviewInput, index.analyze(reviewInput, baselineParsed));
+      const marker = saved?.map.round;
+      const roundInput = marker && {
+        ...result,
+        files: marker.files,
+        inventory: marker.inventory ?? result.inventory,
+      };
+      const round =
+        marker && marker.id !== revision && roundInput
+          ? canvasRevision(marker.id, roundInput, index.analyze(roundInput, baselineParsed))
+          : undefined;
       const analysis = index.analyze(result, parsed);
       const stats = index.finish(result, raw?.files ?? ai.baselineFiles, parsed, baselineParsed);
       const { graph, calls, resolved, issues, warnings } = analysis;
@@ -211,7 +221,7 @@ async function monitor(root: string) {
             base.createdAt = map.baseline.createdAt;
             const current =
               base.id === snapshot.revision ? base : canvasRevision(snapshot.revision, result, analysis, base);
-            ai.restored(map, base, current, time, original);
+            ai.restored(map, base, current, time, original, marker?.id === current.id ? current : round);
             if (map.serviceKey !== serviceKey) ai.modelChanged();
           } catch {
             ai.clear();
@@ -307,7 +317,9 @@ async function monitor(root: string) {
               await scanning;
             }
           }
-        } else if (action === "retry") ai.retryNotes();
+        } else if (action?.type === "round") ai.startRound(action.revision);
+        else if (action?.type === "sourceMode") ai.setFullSource(action.enabled);
+        else if (action === "retry") ai.retryNotes();
         else if (action?.type === "enable") {
           selected = action.profile;
           problem = action.problem;
@@ -441,6 +453,24 @@ async function serve(root: string) {
       await shutdown();
       res.once("finish", close);
       json(res, { stopped: true });
+      return;
+    }
+    const round = req.url?.match(/^\/business\/round\/(\d+)$/);
+    if (req.method === "POST" && round) {
+      if (state.snapshot?.revision !== Number(round[1])) {
+        json(res, { ok: false });
+        return;
+      }
+      worker.postMessage({ type: "round", revision: Number(round[1]) });
+      json(res, { ok: true });
+      return;
+    }
+    if (
+      req.method === "POST" &&
+      (req.url === "/business/source/full" || req.url === "/business/source/filtered")
+    ) {
+      worker.postMessage({ type: "sourceMode", enabled: req.url.endsWith("/full") });
+      json(res, { ok: true });
       return;
     }
     if (req.method === "POST" && req.url === "/business/retry") {

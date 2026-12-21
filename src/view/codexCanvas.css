@@ -289,10 +289,14 @@ body {
 }
 
 .fc-pane:not([hidden]) {
+  overflow: auto;
   display: flex;
   flex: 1;
   flex-direction: column;
   min-height: 0;
+}
+.fc-pane .fc-body {
+  min-height: 240px;
 }
 .fc-switch {
   border: 1px solid var(--strong-rule);

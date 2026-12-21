@@ -14,6 +14,7 @@ import "./projectLogic.css";
 
 import { LogicPlot, transition, nameKey, wireKey, type Camera, type Housing } from "./instrumentPlot";
 import { Icon } from "./instruments";
+import { reviewTargets } from "./reviewTargets";
 import {
   ChangeBar,
   ChangeDetail,
@@ -105,9 +106,10 @@ export function ProjectLogic({ data, model, live, send, configure }: Props) {
     live &&
     !localOnly &&
     reportAtlas?.business &&
-    model?.liveChanges?.base === reportAtlas.revision &&
+    model?.liveChanges &&
+    model.liveChanges.base <= reportAtlas.revision &&
     model.liveChanges.revision === data.revision
-      ? model.liveChanges
+      ? reviewTargets(reportAtlas, model.liveChanges)
       : undefined;
   const [additionId, selectAddition] = useState<string>();
   const [hidden, hideAddition] = useState(false);
@@ -664,7 +666,7 @@ export function ProjectLogic({ data, model, live, send, configure }: Props) {
                     disabled={!canStart}
                     onClick={() => start(true)}
                   >
-                    继续分析
+                    {currentDraft?.pauseReason === "no-progress" ? "重试未完成建图" : "继续分析"}
                   </button>
                 )}
                 <button
@@ -688,6 +690,21 @@ export function ProjectLogic({ data, model, live, send, configure }: Props) {
                   onChange={(e) => updateAuto(e.target.checked)}
                 />
                 智能更新业务图{automatic.paused && "（暂缓）"}
+              </label>
+            )}
+            {model?.model && live && tracking && (
+              <label
+                className="pl-follow"
+                title="本次会话向当前模型原样发送入选的变更行和邻近源码，可能包含凭据。切换模型后关闭。"
+              >
+                <input
+                  type="checkbox"
+                  checked={!!model.fullSource}
+                  onChange={(e) =>
+                    send({ type: "fullChangeSource", target: model.target, enabled: e.target.checked })
+                  }
+                />
+                原样发送改动
               </label>
             )}
             {model?.model && live && (
@@ -835,7 +852,9 @@ export function ProjectLogic({ data, model, live, send, configure }: Props) {
       )}
       {!busy && !!taskProgress?.gaps.length && (
         <details className="pl-gaps">
-          <summary>{taskProgress.gaps.length} 项需要核对 · 查看原因</summary>
+          <summary>
+            {taskProgress.gaps.length} 项需要核对 · {taskProgress.gaps[0].reason}
+          </summary>
           <ul>
             {taskProgress.gaps.map((gap, i) => (
               <li key={i}>
@@ -1267,11 +1286,14 @@ export function ProjectLogic({ data, model, live, send, configure }: Props) {
                       affected={affected}
                       changeFocus={filtered ? (n) => !!flag(n) : undefined}
                       candidate={(n) => flag(n)?.kind === "candidate"}
-                      changeSummary={(n) => flag(n)?.caption}
+                      changeSummary={(n) =>
+                        flag(n)?.caption ?? flag(n)?.item.explanation?.what ?? flag(n)?.item.headline
+                      }
                       changeLabel={(n) => {
                         const mark = flag(n);
                         if (!mark || !n.id) return;
                         if (mark.badge) return mark.badge;
+                        if (mark.kind === "direct" && mark.item.kind === "added") return "新增";
                         if (mark.kind === "nested") return "下层改动";
                         if (mark.kind !== "candidate") return;
                         const t = mark.item;

@@ -254,10 +254,18 @@ export function supportedProjectLink(
 
 /** Check the structure of the accepted map without inferring calls from node order. */
 export function projectGraphComplete(project: NonNullable<ModelReport["project"]>) {
+  return !projectGraphIssues(project).length;
+}
+
+export function projectGraphIssues(project: NonNullable<ModelReport["project"]>) {
   const entries = project.nodes.filter((node) => node.role === "entry");
   const responsibilities = project.nodes.filter((node) => node.role === "responsibility");
   const outcomes = project.nodes.filter((node) => node.role === "outcome");
-  if (!entries.length || !responsibilities.length || !outcomes.length) return false;
+  const issues: string[] = [];
+  if (!entries.length) issues.push("缺少业务入口");
+  if (!responsibilities.length) issues.push("缺少处理步骤");
+  if (!outcomes.length) issues.push("缺少用户可见的结果");
+  if (issues.length) return issues;
   const nodes = new Map(project.nodes.map((node) => [node.id, node]));
   const outgoing = new Map(project.nodes.map((node) => [node.id, [] as string[]]));
   for (const link of project.links) {
@@ -280,14 +288,16 @@ export function projectGraphComplete(project: NonNullable<ModelReport["project"]
   }
   const entryReach = entries.map((node) => reachable(node.id));
   const coreReach = responsibilities.map((node) => ({ id: node.id, downstream: reachable(node.id) }));
-  return (
-    entryReach.every((found) => coreReach.some((core) => found.has(core.id))) &&
-    coreReach.every(
-      (core) =>
-        entryReach.some((found) => found.has(core.id)) && outcomes.some((node) => core.downstream.has(node.id)),
-    ) &&
-    outcomes.every((node) => coreReach.some((core) => core.downstream.has(node.id)))
-  );
+  const name = (id: string) => "「" + nodes.get(id)!.title.slice(0, 28) + "」";
+  for (const [i, found] of entryReach.entries())
+    if (!coreReach.some((core) => found.has(core.id))) issues.push(name(entries[i].id) + "缺少后续处理");
+  for (const core of coreReach) {
+    if (!entryReach.some((found) => found.has(core.id))) issues.push(name(core.id) + "缺少触发入口");
+    if (!outcomes.some((node) => core.downstream.has(node.id))) issues.push(name(core.id) + "未连到结果");
+  }
+  for (const node of outcomes)
+    if (!coreReach.some((core) => core.downstream.has(node.id))) issues.push(name(node.id) + "缺少来源步骤");
+  return issues;
 }
 
 /** Reuse already approved project reports, including partial results. A list is not a chain. */

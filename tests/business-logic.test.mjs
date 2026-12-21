@@ -120,7 +120,10 @@ test("rejects the launcher-only regression and disconnected business outcomes", 
     () => parse({ ...overview, nodes: [node("request", "检查启动条件", 1, "entry"), ...overview.nodes.slice(1)] }),
     /启动/,
   );
-  assert.throws(() => parse({ ...overview, edges: [edge("request", "guard", 2)] }), /entry/);
+  assert.throws(
+    () => parse({ ...overview, edges: [edge("request", "guard", 2)] }),
+    /核对库存.*未连到结果.*安排发货.*缺少来源/,
+  );
 });
 
 const chatLines = [
@@ -189,7 +192,7 @@ test("a next-turn reply is evidence-backed, unique and does not make a user acti
   );
   assert.throws(
     () => parseChat({ ...waiting, edges: [...waiting.edges.filter((e) => e.to !== "wait"), later] }),
-    /entry/,
+    /业务路径未连通/,
   );
 });
 
@@ -1427,4 +1430,104 @@ test("an unanswered batch is bounded and retry in Codex never rebuilds or resend
   );
   assert.deepEqual(ids[0], ids[2]);
   assert.deepEqual(ids[0], ids[3]);
+});
+
+test("retrying a disconnected Codex overview requests a fresh repair and resumes a single verified child", async (t) => {
+  const broken = { ...overview, edges: [edge("request", "guard", 2)] };
+  const { profile, requests } = await provider(t, [broken, broken, broken, overview, rules]);
+  const c = new CanvasBusiness(
+    () => {},
+    () => profile,
+    5,
+  );
+  t.after(() => c.pause());
+  c.update(ready(0, revision.files));
+  c.enable();
+  await until(() => !!c.view.error);
+  assert.equal(c.view.retryBuild, true);
+  assert.match(c.view.error, /核对库存.*未连到结果/);
+  assert.equal(requests.length, 3);
+  assert.match(requests[1].messages[1].content, /安排发货.*缺少来源/);
+  c.enable();
+  await until(() => !!c.view.atlas && !c.view.busy);
+  assert.equal(c.view.enabled, true);
+  assert.equal(c.view.verified, 2);
+  assert.equal(requests.length, 5);
+});
+
+test("a completed refresh and an app restart retain changes until an explicit round boundary", async (t) => {
+  const reply = (req) => (req.messages.at(-1).content.startsWith("[") ? explainWith("库存调整")(req) : rules);
+  const { profile } = await provider(t, [overview, rules, reply, reply, reply]);
+  let saved;
+  const make = () =>
+    new CanvasBusiness(
+      () => {},
+      () => profile,
+      12,
+      (data) => {
+        saved = structuredClone(data);
+      },
+    );
+  const c = make(),
+    original = ready(0, revision.files),
+    edited = ready(1, { "order.ts": source.replace("return n <= stock;", "return n <= stock - 1;") });
+  t.after(() => c.pause());
+  c.update(original);
+  c.enable("all");
+  await until(() => !!c.view.atlas && !c.view.busy);
+  c.update(edited);
+  await until(() => c.view.atlas.revision === 1 && !c.view.busy && c.view.changes.status === "done");
+  c.pause();
+  assert.equal(saved.review.baseline.id, 0);
+  const reopened = make();
+  t.after(() => reopened.pause());
+  reopened.restored(saved, edited, edited, Date.now(), original);
+  assert.equal(reopened.view.changes.items.length, 1);
+  reopened.startRound(0);
+  assert.equal(reopened.view.changes.round, undefined);
+  reopened.startRound(1);
+  assert.equal(reopened.view.changes.round.items.length, 0);
+  assert.equal(reopened.view.changes.items.length, 1);
+  assert.equal(saved.round.id, 1);
+  const newer = ready(2, { ...edited.files, "helper.ts": "export function calc(){return 4;}" });
+  const after = make();
+  t.after(() => after.pause());
+  after.restored(saved, edited, newer, Date.now(), original, edited);
+  assert.deepEqual(
+    after.view.changes.round.items.map((i) => i.file),
+    ["helper.ts"],
+  );
+  assert.equal(after.view.changes.items.length, 2);
+});
+
+test("an editor report and its older diff baseline survive analysis, reload and a manual new round", async (t) => {
+  const { profile } = await provider(t, [overview, rules, overview, rules]);
+  const first = ready(0, revision.files),
+    second = ready(1, { "order.ts": source.replace("n < 1", "n < 3") });
+  const make = () =>
+    new ModelAnalysis(
+      profile,
+      () => {},
+      undefined,
+      10,
+      (id) => (id === 0 ? first : second),
+    );
+  const m = make();
+  t.after(() => m.stop());
+  for (const r of [first, second]) {
+    m.latestChanged(r);
+    await m.run(r, m.view(r).target, undefined, "product", false, { include: [], exclude: [] }, "business");
+  }
+  assert.ok(m.view(second).report?.business);
+  assert.equal(m.view(second, true).liveChanges.items.length, 1);
+  const saved = m.snapshot(second);
+  assert.equal(saved.baseline.revision, 0);
+  const restored = make();
+  t.after(() => restored.stop());
+  restored.restore(second, saved, first);
+  restored.latestChanged(second);
+  assert.equal(restored.view(second, true).liveChanges.items.length, 1);
+  restored.startChangeRound(second);
+  assert.equal(restored.view(second, true).liveChanges.round.items.length, 0);
+  assert.equal(restored.view(second, true).liveChanges.items.length, 1);
 });

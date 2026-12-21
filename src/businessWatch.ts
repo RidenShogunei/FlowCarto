@@ -67,6 +67,7 @@ async function explain(
             "before 和 after 是同一处修改前后，空数组表示新增或删除。context 是原文邻近行。direct 是直接依据，candidates 只是待核对线索。",
             "面向产品负责人用中文简要说明规则从什么变成什么、可能改变哪个分支或结果。不要把条件性影响当成已发生的错误，证据不足就写需核对的条件，纯格式改动要说明。",
             "outline 为 true 时仅有变动的声明和调用摘要，禁止推断具体条件、结果或声称已通读源码。只说明可见的职责与连接变化，并注明需核对函数体。",
+            "sampled 或 omittedCredentialLines 表示只提供了部分源码，不要推断省略处的行为。auxiliary 为 evaluation 时仅说明评测覆盖的业务与接入位置，不视为生产逻辑改变。",
             "若有 previousDeclarations，结合原常量声明说明变更前后的数值和边界，不能确认作用域时注明。检查同一判断中的其他分支，避免遗漏例外。",
             "标题写业务变化，避免函数和文件名。多处属于同一业务时使用相同标题。新增用户可感知的规则才标 added。缺少直接依据时，可从当前项 candidates 中选择最可能的所属业务 id 作为 parent，证据不足填空字符串。",
             "如果有 graph，判断是否新增以前没有的业务行为。即使在原函数里，只要引入新的触发条件和处理结果，也要设置 added=true 并提出 patch。单纯调参、移除、重命名、格式变化不新增节点。不要重复为同一功能的定义和调用建节点。",
@@ -132,6 +133,20 @@ export class BusinessWatch {
   get baseline() {
     return this.graph?.revision;
   }
+  private raw = false;
+  get fullSource() {
+    return this.raw;
+  }
+  setFullSource(value: boolean) {
+    if (value === this.raw) return;
+    this.cancel();
+    this.raw = value;
+    this.pending = undefined;
+    this.overview = undefined;
+  }
+  get roundSource() {
+    return this.round;
+  }
   get state() {
     return this.displayed;
   }
@@ -167,11 +182,12 @@ export class BusinessWatch {
     this.graph = new BusinessBaseline(revision, report);
     this.pending = undefined;
   }
-  adopt(revision: Revision, report: ModelReport, notes?: SavedBaseline["notes"], round?: number) {
+  adopt(revision: Revision, report: ModelReport, notes?: SavedBaseline["notes"], round?: number | Revision) {
     this.cancel();
     this.displayed = undefined;
     this.overview = undefined;
-    this.round = round != null && round > revision.id ? this.history?.(round) : undefined;
+    this.round =
+      typeof round === "object" ? round : round != null && round > revision.id ? this.history?.(round) : undefined;
     this.pending = undefined;
     this.memo.clear();
     this.graph =
@@ -361,8 +377,8 @@ export class BusinessWatch {
       this.indexStamp = revision.indexes?.http;
       const round = this.round && this.round.id <= revision.id ? this.round : undefined;
       const started = performance.now();
-      const incoming = graph.compare(revision, this.history, round);
-      this.overview = round ? graph.compare(revision, this.history) : undefined;
+      const incoming = graph.compare(revision, this.history, round, this.raw);
+      this.overview = round ? graph.compare(revision, this.history, undefined, this.raw) : undefined;
       const full = this.overview ?? incoming;
       this.diagnostics?.record({
         stage: "business-diff",

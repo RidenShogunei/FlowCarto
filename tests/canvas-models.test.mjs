@@ -230,6 +230,14 @@ test(
     assert.equal(replay.business.changes.items[0].explanation.what, "最低金额提高");
     assert.equal(replay.snapshot.revision, reviewed.snapshot.revision);
     assert.deepEqual(replay.snapshot.index.parsed, []);
+    await request("/business/source/full", "POST");
+    await until((s) => s.business?.fullSource);
+    const wrong = await request("/business/round/" + (replay.snapshot.revision - 1), "POST");
+    assert.equal((await wrong.json()).ok, false);
+    await request("/business/round/" + replay.snapshot.revision, "POST");
+    const split = await until((s) => s.business?.changes?.round?.base === replay.snapshot.revision);
+    assert.equal(split.business.changes.round.items.length, 0);
+    assert.equal(split.business.changes.items.length, 1);
     assert.deepEqual(replay.snapshot.index.baselineParsed, []);
     await request("/business/pause", "POST");
     await until((s) => !s.business.enabled);
@@ -238,6 +246,8 @@ test(
     const undo = await launch(project);
     assert.ok(undo.business.restored && !undo.business.enabled);
     assert.equal(undo.business.changes.items.length, 0);
+    assert.equal(undo.business.fullSource, false);
+    assert.equal(undo.business.changes.round.items.length, 1);
     assert.equal(calls.length, count + 1);
     const maps = join(dir, "maps");
     const remaining = await readdir(maps);

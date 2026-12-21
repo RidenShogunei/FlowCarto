@@ -6,6 +6,7 @@ import type { SourceRef } from "../model";
 import { LogicPlot, wireKey, type Camera } from "./instrumentPlot";
 import { AnalysisProgress, ReviewDetails, reviewStages } from "./reviewTiming";
 import { withAddition } from "./growthGraph";
+import { reviewTargets } from "./reviewTargets";
 
 type Api = (url: string, method?: string) => Promise<Response>;
 type Jump = (file: string, line?: number) => void;
@@ -13,17 +14,15 @@ type Anchor = Pick<LogicAction, "id" | "title" | "evidence">;
 type Panel = { kind: "changes" } | { kind: "node"; node: Anchor } | { kind: "wire"; id: string };
 const touches = (r: SourceRef, s?: SourceRef) =>
   s && r.file === s.file && r.line <= s.endLine && s.line <= r.endLine;
+const touchesChange = (ref: SourceRef, item: BusinessChange) =>
+  touches(ref, ref.revision === item.after?.revision ? item.after : item.before);
 const belongs = (id: string, key?: string) => !!key && (id === key || id.startsWith(key + "/"));
-function relation(node: LogicAction, item: BusinessChange, base: boolean) {
-  if (base) {
-    const patch = item.explanation?.patch;
-    if (patch && (belongs(patch.anchor, node.id) || patch.impacts.some((i) => i.id === node.id)))
-      return "可能影响";
-    if (item.direct.some((t) => belongs(t.id, node.id))) return "修改";
-    if (item.possible.some((t) => belongs(t.id, node.id)) || item.explanation?.parent === node.id)
-      return "可能影响";
-  }
-  if (node.evidence.some((ref) => touches(ref, base ? item.before : item.after))) return "修改";
+function relation(node: LogicAction, item: BusinessChange) {
+  const patch = item.explanation?.patch;
+  if (patch && (belongs(patch.anchor, node.id) || patch.impacts.some((i) => i.id === node.id))) return "可能影响";
+  if (item.direct.some((t) => belongs(t.id, node.id))) return "修改";
+  if (item.possible.some((t) => belongs(t.id, node.id)) || item.explanation?.parent === node.id) return "可能影响";
+  if (node.evidence.some((ref) => touchesChange(ref, item))) return "修改";
 }
 // A fresh model response can rename or reorder a step. Do not rely on the
 // old array position or on a model's short identifier alone.
@@ -206,12 +205,14 @@ export function BusinessCanvas({
   const [panel, show] = useState<Panel>();
   const [problem, fail] = useState("");
   const [confirmClear, askClear] = useState(false);
+  const [allChanges, showAll] = useState(false);
   const cameras = useRef(new Map<string, Camera>());
-  const { enabled, busy, changes, atlas: raw } = view;
+  const { enabled, busy, changes: original, atlas: raw } = view;
+  const full = raw && original && view.localBase === undefined ? reviewTargets(raw, original) : original;
+  const changes = allChanges ? full : (full?.round ?? full);
   const items = changes?.revision === snapshot.revision ? changes.items : [];
-  const base = raw?.revision === changes?.base || view.localBase !== undefined;
   const atlas =
-    base && view.localBase === undefined
+    full && view.localBase === undefined
       ? (changes?.additions?.reduce<LogicAtlas | undefined>((a, x) => a && withAddition(a, x), raw) ?? raw)
       : raw;
   const steps = atlas ? trail(atlas, names) : [];
@@ -232,22 +233,34 @@ export function BusinessCanvas({
   const action = async (op: string) => {
     fail("");
     try {
-      if (!(await api("/business/" + op, "POST")).ok) throw Error();
+      const response = await api("/business/" + op, "POST");
+      if (!response.ok) throw Error();
+      if (op.startsWith("round/")) {
+        if (!(await response.json()).ok) fail("工作区已更新，请核对新增改动后再开始新一轮。");
+        else showAll(false);
+      }
     } catch {
       fail("无法连接本地服务，请重新打开画布。");
     }
   };
-  const progress = changes?.progress;
-  const reading = changes?.status === "reading" || changes?.status === "waiting";
+  const reviewing = full?.round ?? full;
+  const progress = reviewing?.progress;
+  const reading = reviewing?.status === "reading" || reviewing?.status === "waiting";
   const label = busy || (reading ? "正在解读改动" : enabled ? "智能更新已开启" : "智能更新已暂停");
   const alert =
     problem ||
     view.error ||
     view.cacheError ||
-    (changes?.status === "failed" ? "改动解读未完成，仍可查看源码差异" : undefined);
+    (reviewing?.status === "failed" ? "改动解读未完成，仍可查看源码差异" : undefined);
   const enable = (
     <button className="fc-primary" onClick={() => void action("enable")}>
-      {view.previousModel ? "沿用原图并启用新模型" : atlas ? "恢复智能更新" : "启用 AI 业务图"}
+      {view.previousModel
+        ? "沿用原图并启用新模型"
+        : view.retryBuild
+          ? "恢复并重试未完成建图"
+          : atlas
+            ? "恢复智能更新"
+            : "启用 AI 业务图"}
     </button>
   );
   const status = (
@@ -260,7 +273,7 @@ export function BusinessCanvas({
         </span>
       )}
       <span className={enabled ? "fc-on" : ""}>{label}</span>
-      {progress && items.length > 0 && (
+      {progress && !!reviewing?.items.length && (
         <span>
           {progress.total > 0 && (
             <>
@@ -272,12 +285,12 @@ export function BusinessCanvas({
               {!!progress.failed.length && " · " + progress.failed.length + " 处失败"}
             </>
           )}
-          {items.length > progress.total &&
-            (progress.total ? " · " : "") + (items.length - progress.total) + " 处仅本地核对"}
+          {reviewing.items.length > progress.total &&
+            (progress.total ? " · " : "") + (reviewing.items.length - progress.total) + " 处仅本地核对"}
         </span>
       )}
-      {progress?.lastBatch && changes?.status !== "reading" && <ReviewDetails time={progress.lastBatch} />}
-      {enabled && changes?.status === "failed" && (
+      {progress?.lastBatch && reviewing?.status !== "reading" && <ReviewDetails time={progress.lastBatch} />}
+      {enabled && reviewing?.status === "failed" && (
         <button onClick={() => void action("retry")}>重试未完成项</button>
       )}
       {view.localBase !== undefined && (
@@ -320,7 +333,11 @@ export function BusinessCanvas({
       {enabled ? (
         <>
           <button onClick={() => void action("pause")}>暂停 AI</button>
-          {atlas && !busy && <button onClick={() => void action("review")}>重新核对</button>}
+          {atlas && !busy && (
+            <button className={view.retryBuild ? "fc-primary" : ""} onClick={() => void action("review")}>
+              {view.retryBuild ? "重试未完成建图" : "重新核对"}
+            </button>
+          )}
           {atlas && !busy && !!view.deferred && (
             <>
               <button onClick={() => void action("next")}>再展开一层 · {view.deferred}</button>
@@ -408,15 +425,15 @@ export function BusinessCanvas({
   if (!cameras.current.has(path))
     cameras.current.set(path, { x: 0, y: 0, zoom: 1, ...(path === "project" ? { projectSlots: new Map() } : {}) });
   const marks = layer.nodes.map((node) => {
-    const linked = items.filter((item) => relation(node, item, base));
-    const direct = linked.filter((item) => relation(node, item, base) === "修改");
+    const linked = items.filter((item) => relation(node, item));
+    const direct = linked.filter((item) => relation(node, item) === "修改");
     return { linked, direct };
   });
   const graph: LogicLayer = {
     ...layer,
     nodes: layer.nodes.map((n, i) => {
       const note = marks[i].direct.find((c) => c.explanation)?.explanation;
-      return base && note && path === "project" && view.localBase === undefined ? { ...n, rule: note.what } : n;
+      return note && path === "project" && view.localBase === undefined ? { ...n, rule: note.what } : n;
     }),
   };
   const selected = panel?.kind === "node" ? layer.nodes[findStep(layer, panel.node)] : undefined;
@@ -424,9 +441,9 @@ export function BusinessCanvas({
   const linked = selected
     ? marks[layer.nodes.indexOf(selected)].linked
     : wire
-      ? items.filter((i) => wire.evidence.some((r) => touches(r, base ? i.before : i.after)))
+      ? items.filter((i) => wire.evidence.some((r) => touchesChange(r, i)))
       : [];
-  const weight = (r: SourceRef) => (linked.some((i) => touches(r, base ? i.before : i.after)) ? 1 : 0);
+  const weight = (r: SourceRef) => (linked.some((i) => touchesChange(r, i)) ? 1 : 0);
   const refs = [...(selected?.evidence ?? wire?.evidence ?? [])].sort((a, b) => weight(b) - weight(a));
   const select = (i: number) => {
     const node = layer.nodes[i];
@@ -458,9 +475,35 @@ export function BusinessCanvas({
       </nav>
       {status}
       {notice}
+      <div className="fc-round">
+        <span>
+          {allChanges && full?.round ? "累计" : "本轮"} R{changes?.base ?? atlas.revision} → R{snapshot.revision} ·{" "}
+          {changes?.files ?? 0} 个文件 · {items.length} 处
+        </span>
+        {full?.round && (
+          <button onClick={() => showAll(!allChanges)}>{allChanges ? "返回本轮" : "查看全部改动"}</button>
+        )}
+        <button
+          title="从当前源码开始新一轮，已有改动仍可在累计中查看"
+          disabled={
+            !reviewing?.items.length || reviewing.index !== "ready" || reviewing.incomplete || snapshot.indexing
+          }
+          onClick={() => void action("round/" + snapshot.revision)}
+        >
+          开始新一轮
+        </button>
+        <label title="本次会话向当前模型原样发送入选的变更行和邻近源码，可能包含凭据。切换模型后关闭。">
+          <input
+            type="checkbox"
+            checked={!!view.fullSource}
+            onChange={(e) => void action(e.target.checked ? "source/full" : "source/filtered")}
+          />
+          原样发送改动
+        </label>
+      </div>
       <button className="fc-summary" data-hot={!!items.length} onClick={() => show({ kind: "changes" })}>
         {view.localBase !== undefined && <b>规则变化 · </b>}
-        {outdated && <b>最新变化 · 图中条件仍为 R{atlas.revision}　</b>}
+        {outdated && <b>本轮改动 · 图中条件仍为 R{atlas.revision}　</b>}
         {items.length
           ? items[0].fact?.summary || changed?.what || items[0].headline
           : path === "project"
@@ -480,14 +523,20 @@ export function BusinessCanvas({
           hasChange={(n) =>
             "id" in n
               ? !!marks[graph.nodes.indexOf(n)]?.direct.length
-              : items.some((i) => n.evidence.some((r) => touches(r, base ? i.before : i.after)))
+              : items.some((i) => n.evidence.some((r) => touchesChange(r, i)))
           }
           affected={(n) => {
             const m = marks[graph.nodes.indexOf(n)];
             return !!m?.linked.length && !m.direct.length;
           }}
-          changeSummary={(n) => marks[graph.nodes.indexOf(n)]?.direct.find((i) => i.fact)?.fact?.summary}
-          changeLabel={(n) => (marks[graph.nodes.indexOf(n)]?.direct.length ? "有改动" : "可能影响")}
+          changeSummary={(n) => {
+            const item = marks[graph.nodes.indexOf(n)]?.direct[0];
+            return item?.fact?.summary ?? item?.explanation?.what ?? item?.headline;
+          }}
+          changeLabel={(n) => {
+            const m = marks[graph.nodes.indexOf(n)];
+            return m?.direct.some((i) => i.kind === "added") ? "新增" : m?.direct.length ? "有改动" : "可能影响";
+          }}
           onNode={select}
           onWire={(i) => show({ kind: "wire", id: wireKey(layer, layer.edges[i]) })}
         />
@@ -496,7 +545,7 @@ export function BusinessCanvas({
             <div className="fc-head">
               <strong>
                 {panel.kind === "changes"
-                  ? "业务变化 · 对比首次业务图"
+                  ? "业务变化 · 对比 R" + (changes?.base ?? atlas.revision)
                   : wire?.resume
                     ? "跨轮继续条件"
                     : wire
@@ -516,15 +565,13 @@ export function BusinessCanvas({
                     const match = Object.entries(atlas.layers)
                       .flatMap(([p, l]) =>
                         l.nodes
-                          .filter((n) => relation(n, item, base) === "修改")
+                          .filter((n) => relation(n, item) === "修改")
                           .map((n) => ({
                             p,
                             n,
                             rank:
                               p.length +
-                              (n.evidence[0] && touches(n.evidence[0], base ? item.before : item.after)
-                                ? 100
-                                : 0) +
+                              (n.evidence[0] && touchesChange(n.evidence[0], item) ? 100 : 0) +
                               (l.edges.filter((e) => l.nodes[e.from] === n).length > 1 ? 1 : 0),
                           })),
                       )

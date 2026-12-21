@@ -1,4 +1,4 @@
-import { restrictedLine } from "./restrictedLine";
+import { credentialLiteral, restrictedLine } from "./restrictedLine";
 export { restrictedLine } from "./restrictedLine";
 import { classifyProject } from "./projectClassification";
 import { createHash } from "node:crypto";
@@ -106,7 +106,12 @@ export class BusinessEvidence {
     const parent = owner(this.facts.nodes, point);
     return parent?.name === p.file ? undefined : parent;
   }
-  packet(focus: SourceRef[] = [], ancestors: SourceRef[] = [], compact?: Packet, legacy = false): Packet {
+  packet(
+    focus: SourceRef[] = [],
+    ancestors: SourceRef[] = [],
+    compact?: Packet,
+    legacy: boolean | "2.9.0" = false,
+  ): Packet {
     const local = focus.length > 0;
     const decisions: { call: string; definition: string }[] = [];
     const weights = new Map<string, number>();
@@ -193,7 +198,7 @@ export class BusinessEvidence {
           key = location(p);
         if (
           !raw ||
-          restrictedLine(raw) ||
+          (legacy ? restrictedLine(raw) : credentialLiteral(raw)) ||
           raw.length > 1500 ||
           /^(?:[)}\];,]+|\/\/# sourceMappingURL.*)$/.test(raw)
         )
@@ -215,7 +220,7 @@ export class BusinessEvidence {
           // These lines are context, never inferred graph edges.
           if (
             !local &&
-            !legacy &&
+            legacy !== true &&
             !/^(?:#|\/\/|\/\*)/.test(raw) &&
             (/\b(?:draft|pending)\w*\s*(?:\.|["']?\s*[:=])|\.\s*(?:draft|pending)\w*\b/i.test(raw) ||
               /\b(?:load|read|query|save|restore|store|get|update)\w*\(\s*\w*(?:session|conversation|thread)\w*\b/i.test(

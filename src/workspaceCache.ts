@@ -144,9 +144,10 @@ export class WorkspaceCache {
         // Keep a completed map only as a historical reference. An offline edit
         // must never promote its report, draft or index to the new endpoint.
         const baseline =
-          saved.model?.report?.business?.version === 1
+          saved.model?.baseline ??
+          (saved.model?.report?.business?.version === 1
             ? { revision: saved.id, report: saved.model.report }
-            : saved.model?.baseline;
+            : undefined);
         const prior = saved.model?.priorTasks,
           agent = saved.model?.agent;
         const keep = baseline && history?.points.some((p) => p.id === baseline.revision) ? baseline : undefined;

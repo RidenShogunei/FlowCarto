@@ -19,9 +19,10 @@ export type StoredMap = {
   serviceKey?: string;
   baseline: Pick<Revision, "id" | "createdAt" | "files" | "inventory">;
   report: ModelReport;
-  // A newer graph can finish before its change notes. Keep their original
-  // comparison source only while that review is outstanding.
+  // Analysis completion never acknowledges a change.
   review?: Pick<StoredMap, "baseline" | "report">;
+  round?: StoredMap["baseline"];
+  retryBuild?: string;
   draft?: BusinessState;
   notes: SavedBaseline["notes"];
   depth: number;
@@ -58,6 +59,15 @@ export function cachedView(saved: StoredMap): NonNullable<ReturnType<typeof busi
   )
     throw Error("无效的业务图记录");
   if (baseline.id === last.id && sourceHash(baseline.files) !== last.hash) throw Error("源码与记录不符");
+  if (
+    saved.round &&
+    (!valid(saved.round.id) ||
+      saved.round.id <= (saved.review?.baseline.id ?? baseline.id) ||
+      saved.round.id > last.id ||
+      !Object.values(saved.round.files).every((s) => typeof s === "string") ||
+      (saved.round.id === last.id && sourceHash(saved.round.files) !== last.hash))
+  )
+    throw Error("无效的本轮起点");
   if (saved.review) {
     if (saved.review.baseline.id >= baseline.id) throw Error("无效的改动对比修订");
     cachedView({ ...saved, baseline: saved.review.baseline, report: saved.review.report, review: undefined });

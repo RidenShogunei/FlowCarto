@@ -5,7 +5,7 @@ import { validatedContinuations } from "./businessResume";
 import type { ModelProgressListener } from "./modelProgress";
 import type { Packet } from "./businessEvidence";
 import { anchorKey, location } from "./businessEvidence";
-import { projectGraphComplete, logicObject } from "./projectLogic";
+import { projectGraphIssues, logicObject } from "./projectLogic";
 
 export interface BusinessNode {
   id: string;
@@ -49,7 +49,13 @@ const zoom = [
   '仅展开指定职责。返回 {"title":"本层解决的问题","nodes":[...],"edges":[...]}。拆成 2–7 个更具体且不同的动作或判断。对于条件分支，写清触发条件和不同结果；独立规则无需硬连。避免重复父节点和祖先，避免解释上游和整个系统。',
   '跨越多个决定的步骤，如对象范围、状态沿用、校验、聚合与排序，可在 inspect 中指向小函数的实现行以进一步拆解。没有新判断时返回 {"leaf":"已是最小规则及原因"}。缺乏判断依据时返回 {"missing":"具体缺口"}。两种情况都不要编造子项。',
 ].join("\n");
-export function messagesFor(packet: Packet, focus?: Focus, feedback?: string, compact = false, legacy = false) {
+export function messagesFor(
+  packet: Packet,
+  focus?: Focus,
+  feedback?: string,
+  compact = false,
+  legacy: boolean | "2.9.0" = false,
+) {
   const inputs = focus
     ? {
         goal: focus.node.title,
@@ -70,7 +76,7 @@ export function messagesFor(packet: Packet, focus?: Focus, feedback?: string, co
         "节点 id 依次用 a、b、c 等。每个标题唯一且不同于 goal 和 parents。交接只能引用本层不同的 id，不可连接父级或自己。",
         focus
           ? "独立判断没有明确交接时用 edges:[]。只有一项实际判断可用 leaf 解释原因。缺证据用 missing，严禁猜测。"
-          : "",
+          : "逐条修复 previousValidation 点名的断点，给出完整总图。按用户目标合并多余节点，把实现步骤留给下钻。每条路径都要有入口、处理、结果。不得靠无依据的连线凑齐路径。",
         compact && focus
           ? "上次修正仍未通过。尝试用最少的节点表达不同的业务判断，优先合并同义步骤，避免重复拆解已解释的限制。"
           : "",
@@ -85,12 +91,15 @@ export function messagesFor(packet: Packet, focus?: Focus, feedback?: string, co
         common +
         "\n" +
         (focus ? zoom : overview) +
-        (!focus && !legacy
+        (!focus && legacy !== true
           ? "\n逐个核对 outcome。单次请求结束时，用户目标可能仍待补充、确认或修正。若保存了未完成状态，用户下一轮输入能继续同一任务，保留等待节点为 outcome，并从它向原有接收输入的 entry 添加 resume:true 的边。title 写用户动作和条件，detail 写清怎样恢复原状态并继续校验。refs 至少给出两处不同实现行，分别支撑保留状态和再次读取处理。用户取消、最终成功或失败、无关的新任务、自动重试和没有证据的后续不连回线。"
           : "") +
         critical +
         (packet.interactive
           ? "\n交互式画布。总图聚焦 5–8 个核心职责，子图每层 2–5 个关键判断。给出简明中文，不复述上级标题。逐一核对同一条件的并列例外、阈值、失败和兜底结果。仅当存在未解释的新实现依据时填写 inspect。"
+          : "") +
+        (!focus && !legacy
+          ? "\n首层只表达用户目标、核心业务决策与交付结果。全图优先控制在 5 至 9 个节点（包含入口和结果），不要把内部校验、清洗、样本读写、格式转换逐项铺开，留作 inspect 下钻。独立的用户目标分别保留入口，不同条件下的结果不能混为一谈。输出前沿每个入口逐条检查是否有可达的业务处理和交付结果。"
           : "") +
         (repair ? "\n" + repair : ""),
     },
@@ -139,6 +148,7 @@ const folded = (s: string) => s.replace(/[\s，。；、：:,.()（）]/g, "").t
 const identifier = (value: unknown) =>
   Number.isSafeInteger(value) ? String(value) : typeof value === "string" ? value.trim() : "";
 export class BusinessValidationError extends Error {}
+export class BusinessConnectivityError extends BusinessValidationError {}
 export function parseBusiness(content: string, packet: Packet, focus?: Focus): BusinessAnswer {
   const row = logicObject(content);
   if (focus && row.leaf) return { leaf: field(row.leaf) };
@@ -244,8 +254,9 @@ export function parseBusiness(content: string, packet: Packet, focus?: Focus): B
   const layer = { title: focus ? field(row.title ?? focus.node.title, 90) : "全局业务逻辑", nodes, links };
   if (focus) return { layer };
   layer.links = validatedContinuations(layer);
-  if (!projectGraphComplete({ nodes: nodes.map((n) => ({ ...n, scenes: [] })), links: layer.links }))
-    throw Error("每个 entry 都要连接具体 responsibility，所有 responsibility 都要通向 outcome。");
+  const issues = projectGraphIssues({ nodes: nodes.map((n) => ({ ...n, scenes: [] })), links: layer.links });
+  if (issues.length)
+    throw new BusinessConnectivityError("业务路径未连通，" + issues.slice(0, 5).join("、") + "。");
   // Top-level responsibilities always receive one bounded review. Include actual
   // hand-offs so that a dispatcher and a cross-file callee can be read together.
   for (const n of nodes)

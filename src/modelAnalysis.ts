@@ -211,7 +211,7 @@ export class ModelAnalysis {
         !this.running &&
         !limited &&
         !this.focusConsent &&
-        (!this.lastResult || !!impact || changed || resume),
+        (!this.lastResult || (!!impact && this.lastResult.revision !== current?.id) || changed || resume),
       reading,
       impact,
       changed,
@@ -304,6 +304,7 @@ export class ModelAnalysis {
     )
       return;
     this.stop();
+    this.watch.setFullSource(false);
     this.target++;
     this.profile = profile;
     this.generation = undefined;
@@ -368,7 +369,7 @@ export class ModelAnalysis {
     return {
       profile: analysisCacheSchema,
       report: record.report,
-      baseline: record.report ? undefined : baseline,
+      baseline,
       priorTasks: record.draft?.report.business ? priorTasks : undefined,
       agent: record.draft && record.agent?.resumable ? record.agent.snapshot() : undefined,
     };
@@ -390,7 +391,6 @@ export class ModelAnalysis {
       this.priorTasks = reuse;
     const base = saved.baseline;
     if (
-      !saved.report &&
       base &&
       prior &&
       base.revision === prior.id &&
@@ -449,7 +449,10 @@ export class ModelAnalysis {
       const restored = scope && validPathScope({ ...scope, grant: scope.grant ?? scope.extended });
       if (scope && restored && !record.draft) this.selection = { scope: scope.group, paths: restored };
       record.report = saved.report;
-      this.watch.adopt(revision, saved.report);
+      if (!this.watch.report || !sameSelection(this.watch.report, this.selection))
+        this.watch.adopt(revision, saved.report);
+      else if (saved.report.business && saved.report.scope)
+        this.checkedDraft = new BusinessBaseline(revision, saved.report);
       this.lastResult = { revision: revision.id, report: saved.report };
       this.remember(this.lastResult);
     }
@@ -534,6 +537,7 @@ export class ModelAnalysis {
       localError: revision?.error,
       fallback,
       liveChanges,
+      fullSource: this.watch.fullSource,
       localModules: live ? this.localModules(live) : undefined,
     };
   }
@@ -638,6 +642,14 @@ export class ModelAnalysis {
     if (this.latest !== revision) return;
     this.watch.startRound(revision);
     this.schedule();
+    this.publish();
+  }
+
+  setFullSource(enabled: boolean, target: number) {
+    if (target !== this.target) return;
+    this.watch.setFullSource(enabled);
+    this.schedule();
+    this.publish();
   }
 
   follow(enable: boolean, target: number, projectOverview: boolean | "business" = false) {
@@ -799,7 +811,7 @@ export class ModelAnalysis {
             resumable: agent.resumable,
           };
           this.remember(record.draft);
-          this.following = false;
+          if (!this.watch.active) this.following = false;
           this.autoPaused = true;
           if (this.latest && this.latest !== revision && !this.carryDraft(revision, this.latest, record))
             this.keepDraft(revision, record.draft);
@@ -821,9 +833,22 @@ export class ModelAnalysis {
         if (!this.lastResult || revision.id >= this.lastResult.revision) {
           this.lastResult = result;
           this.priorTasks = undefined;
-          this.checkedDraft = undefined;
           this.checkedDelta = undefined;
-          this.watch.adopt(revision, report);
+          // Keep the user's comparison point across successful background
+          // rebuilds. Decide whether to rebuild again against the latest map.
+          if (
+            report.business &&
+            report.scope &&
+            this.watch.report &&
+            this.watch.baseline &&
+            this.watch.baseline.id < revision.id &&
+            sameSelection(this.watch.report, this.selection)
+          ) {
+            this.checkedDraft = new BusinessBaseline(revision, report);
+          } else {
+            this.checkedDraft = undefined;
+            this.watch.adopt(revision, report);
+          }
         }
       }
     } catch (error) {
