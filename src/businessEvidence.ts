@@ -1,3 +1,5 @@
+import { restrictedLine } from "./restrictedLine";
+export { restrictedLine } from "./restrictedLine";
 import { classifyProject } from "./projectClassification";
 import { createHash } from "node:crypto";
 import { collectStructures, owner } from "./programSlices";
@@ -22,10 +24,7 @@ const deciding = /^(?:if\b|elif\b|else\b|except\b|case\b|switch\b|match\b|catch\
 const definition =
   /^(?:(?:export|public|async|default|static)\s+)*(?:def|class|function|interface)\s+\w+|^(?:export )?const \w+\s*=\s*(?:async )?\(/;
 const userSignal = /[一-龥]{4,}|["'](?:status|error|message|result|success|reason|action|type)["']\s*:/;
-const skipLine =
-  /(?:password|passwd|api[_-]?key|access[_-]?token|auth[_-]?token|secret|credential|connection.?string|authorization|postgres(?:ql)?:\/\/|BEGIN \w+ PRIVATE KEY|gh[pousr]_|sk-[a-zA-Z0-9_-]{12,}|\.env\b|https?:\/\/|[\w.-]+\.(?:com|internal)\b|\btoken\s*[:=])/i;
 export const location = (r: Point) => r.file + "\0" + r.line;
-export const restrictedLine = (line: string) => skipLine.test(line);
 export const digest = (s: string) => createHash("sha256").update(s).digest("hex");
 export const anchorKey = (refs: Point[]) =>
   Array.from(new Set(refs.map(location)))
@@ -107,7 +106,7 @@ export class BusinessEvidence {
     const parent = owner(this.facts.nodes, point);
     return parent?.name === p.file ? undefined : parent;
   }
-  packet(focus: SourceRef[] = [], ancestors: SourceRef[] = [], compact?: Packet): Packet {
+  packet(focus: SourceRef[] = [], ancestors: SourceRef[] = [], compact?: Packet, legacy = false): Packet {
     const local = focus.length > 0;
     const decisions: { call: string; definition: string }[] = [];
     const weights = new Map<string, number>();
@@ -194,7 +193,7 @@ export class BusinessEvidence {
           key = location(p);
         if (
           !raw ||
-          skipLine.test(raw) ||
+          restrictedLine(raw) ||
           raw.length > 1500 ||
           /^(?:[)}\];,]+|\/\/# sourceMappingURL.*)$/.test(raw)
         )
@@ -212,6 +211,18 @@ export class BusinessEvidence {
           )
             score = Math.max(score, 86);
           if (returning.test(raw)) score = Math.max(score, 39);
+          // Pair waiting results with the state carried into the next turn.
+          // These lines are context, never inferred graph edges.
+          if (
+            !local &&
+            !legacy &&
+            !/^(?:#|\/\/|\/\*)/.test(raw) &&
+            (/\b(?:draft|pending)\w*\s*(?:\.|["']?\s*[:=])|\.\s*(?:draft|pending)\w*\b/i.test(raw) ||
+              /\b(?:load|read|query|save|restore|store|get|update)\w*\(\s*\w*(?:session|conversation|thread)\w*\b/i.test(
+                raw,
+              ))
+          )
+            score = Math.max(score, 91);
           if (deciding.test(raw)) score = Math.max(score, 43);
           if (userSignal.test(raw)) score = Math.max(score, 48);
           if (/^(?:raise|throw)\b/.test(raw) && userSignal.test(raw)) score = Math.max(score, 64);

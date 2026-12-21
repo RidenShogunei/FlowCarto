@@ -24,7 +24,7 @@ async function monitor(root: string) {
     problem = "";
   let publishing = false,
     closing = false;
-  let cache: CanvasCache | undefined;
+  let serviceKey: string | undefined = workerData.serviceKey;
   const ai = new CanvasBusiness(
     (business, evidence) => {
       if (!publishing) parentPort!.postMessage({ business, evidence });
@@ -34,22 +34,14 @@ async function monitor(root: string) {
       return selected;
     },
     220,
-    (map) => cache?.write(map),
+    (map) => cache.write({ ...map, serviceKey }),
   );
-  function bind(key?: string) {
-    const target: CanvasCache | undefined = key
-      ? new CanvasCache(key, (error, time) => {
-          if (cache === target) ai.cacheStatus(error, time);
-        })
-      : undefined;
-    cache = target;
-  }
-  bind(workerData.key);
+  const cache = new CanvasCache(workerData.projectKey, (error, time) => ai.cacheStatus(error, time));
   const index = new CanvasIndex(workerData.projectKey, (message) =>
     parentPort!.postMessage({ indexError: message }),
   );
   const opening = index.open();
-  let resume = await cache?.read();
+  let resume = await cache.forService(serviceKey, workerData.legacyKeys);
   let baseline: Sources | undefined,
     previous: Sources | undefined,
     revision = 0;
@@ -220,6 +212,7 @@ async function monitor(root: string) {
             const current =
               base.id === snapshot.revision ? base : canvasRevision(snapshot.revision, result, analysis, base);
             ai.restored(map, base, current, time, original);
+            if (map.serviceKey !== serviceKey) ai.modelChanged();
           } catch {
             ai.clear();
             ai.cacheStatus("本地业务图与当前项目不兼容，请重新启用分析。");
@@ -290,26 +283,29 @@ async function monitor(root: string) {
         if (action === "shutdown") {
           closing = true;
           ai.pause(false);
-          await Promise.all([cache?.flush(), index.flush()]);
+          await Promise.all([cache.flush(), index.flush()]);
           process.exit(0);
         } else if (action === "clear") {
           resume = undefined;
           ai.clear();
-          await Promise.all([cache?.clear(), index.clear()]);
+          await Promise.all([cache.clear(), index.clear()]);
           ai.cacheStatus();
         } else if (action?.type === "modelChanged") {
-          resume = undefined;
+          await scanning;
+          selected = undefined;
+          serviceKey = action.key;
           ai.modelChanged();
-          await cache?.flush();
-          bind(action.key);
-          const saved = await cache?.read();
-          if (saved) {
-            // Restore the selected model without granting background permission
-            // until the new configuration is explicitly enabled.
-            await scanning;
-            resume = { ...saved, map: { ...saved.map, follow: false } };
-            scanning = scan();
-            await scanning;
+          await cache.flush();
+          // Re-selecting an old API model can identify a legacy map whose
+          // configuration was overwritten before the upgrade.
+          if (!ai.baselineFiles && serviceKey) {
+            const saved = await cache.forService(serviceKey, [], true);
+            if (saved) {
+              await scanning;
+              resume = saved;
+              scanning = scan();
+              await scanning;
+            }
           }
         } else if (action === "retry") ai.retryNotes();
         else if (action?.type === "enable") {
@@ -364,7 +360,13 @@ async function serve(root: string) {
     /* The saved diagram is still usable offline. */
   }
   const worker = new Worker(__filename, {
-    workerData: { root, key: models.cacheKey, profile, projectKey: models.projectKey },
+    workerData: {
+      root,
+      serviceKey: models.serviceKey,
+      legacyKeys: models.legacyKeys,
+      profile,
+      projectKey: models.projectKey,
+    },
   });
   const stopped = new Promise<void>((resolve) => worker.once("exit", () => resolve()));
   let closing = false;
@@ -494,7 +496,7 @@ async function serve(root: string) {
             if (!op.signal.aborted) res.write(JSON.stringify(reply) + "\n");
           },
           () => {
-            worker.postMessage({ type: "modelChanged", key: models.cacheKey });
+            worker.postMessage({ type: "modelChanged", key: models.serviceKey });
             publish({ modelLabel: models.label });
           },
         );

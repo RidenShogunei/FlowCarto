@@ -119,10 +119,9 @@ export class CanvasModels {
   get projectKey() {
     return this.scope;
   }
-  // Cache identity includes the selected service, never its credentials.
-  get cacheKey() {
-    if (this.warning) return;
-    const { backend, api, cli } = this.config;
+  // Old releases keyed maps by service. Keep the fingerprint only for
+  // reading that project's old map and binding automatic-send consent.
+  private fingerprint({ backend, api, cli }: Config) {
     const identity =
       backend === "api"
         ? [backend, api?.endpoint, api?.model]
@@ -130,6 +129,21 @@ export class CanvasModels {
     return createHash("sha256")
       .update(JSON.stringify([this.scope, ...identity]))
       .digest("hex");
+  }
+  get serviceKey() {
+    if (!this.warning) return this.fingerprint(this.config);
+  }
+  get legacyKeys() {
+    if (this.warning) return [];
+    // A user may already have switched before upgrading. Only use identities
+    // we can reconstruct for this project, including the original CLI default.
+    const { api, cli } = this.config;
+    const keys = new Set<string>();
+    if (api) keys.add(this.fingerprint({ backend: "api", api }));
+    if (cli) keys.add(this.fingerprint({ backend: "cli", cli }));
+    keys.add(this.fingerprint({ backend: "cli" }));
+    keys.delete(this.fingerprint(this.config));
+    return [...keys];
   }
   get label() {
     if (this.warning) return "请重新配置";
@@ -245,7 +259,10 @@ export class CanvasModels {
       await this.store(next);
       if (changed) saved();
       send(this.state());
-      result(true, "已保存 · " + this.label + (changed ? "。返回画布后可手动启用新配置。" : "。"));
+      result(
+        true,
+        "已保存 · " + this.label + (changed ? "。已保留已有业务图，返回画布后可启用新配置继续分析。" : "。"),
+      );
     } catch (error) {
       const rejected = error instanceof CliModelRejectedError;
       const text = error instanceof Error ? error.message : "设置操作失败。";

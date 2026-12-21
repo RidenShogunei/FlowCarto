@@ -1,6 +1,7 @@
 import type { ModelProfile } from "./modelCompletion";
 import { modelConnection } from "./modelCompletion";
-import type { SourceRef, ProjectLogicRole } from "./model";
+import type { SourceRef, ProjectLogicRole, ProjectLogicLink } from "./model";
+import { validatedContinuations } from "./businessResume";
 import type { ModelProgressListener } from "./modelProgress";
 import type { Packet } from "./businessEvidence";
 import { anchorKey, location } from "./businessEvidence";
@@ -17,7 +18,7 @@ export interface BusinessNode {
 export interface BusinessLayer {
   title: string;
   nodes: BusinessNode[];
-  links: { id: string; from: string; to: string; title: string; detail: string; evidence: SourceRef[] }[];
+  links: ProjectLogicLink[];
 }
 export type BusinessOverview = {
   name: string;
@@ -48,7 +49,7 @@ const zoom = [
   '仅展开指定职责。返回 {"title":"本层解决的问题","nodes":[...],"edges":[...]}。拆成 2–7 个更具体且不同的动作或判断。对于条件分支，写清触发条件和不同结果；独立规则无需硬连。避免重复父节点和祖先，避免解释上游和整个系统。',
   '跨越多个决定的步骤，如对象范围、状态沿用、校验、聚合与排序，可在 inspect 中指向小函数的实现行以进一步拆解。没有新判断时返回 {"leaf":"已是最小规则及原因"}。缺乏判断依据时返回 {"missing":"具体缺口"}。两种情况都不要编造子项。',
 ].join("\n");
-export function messagesFor(packet: Packet, focus?: Focus, feedback?: string, compact = false) {
+export function messagesFor(packet: Packet, focus?: Focus, feedback?: string, compact = false, legacy = false) {
   const inputs = focus
     ? {
         goal: focus.node.title,
@@ -62,8 +63,7 @@ export function messagesFor(packet: Packet, focus?: Focus, feedback?: string, co
   const critical = packet.decisions
     ? "\n特别核对 decisions 中的前置限制。若它会改变实际业务结果，将它单列为判断节点，refs 引用 call 和限制本身，inspect 填入 definition 供核查分支。"
     : "";
-  // Leave the first request byte-for-byte stable so a recovered draft still
-  // matches its original fingerprints. Only rejected tasks need repair hints.
+  // Only rejected tasks need repair hints.
   const repair = feedback
     ? [
         "上次回答未通过核验。previousValidation 只描述待修正的问题。每个节点和每条交接都必须有 refs 数组，逐字复制实际实现行编号。",
@@ -85,6 +85,9 @@ export function messagesFor(packet: Packet, focus?: Focus, feedback?: string, co
         common +
         "\n" +
         (focus ? zoom : overview) +
+        (!focus && !legacy
+          ? "\n逐个核对 outcome。单次请求结束时，用户目标可能仍待补充、确认或修正。若保存了未完成状态，用户下一轮输入能继续同一任务，保留等待节点为 outcome，并从它向原有接收输入的 entry 添加 resume:true 的边。title 写用户动作和条件，detail 写清怎样恢复原状态并继续校验。refs 至少给出两处不同实现行，分别支撑保留状态和再次读取处理。用户取消、最终成功或失败、无关的新任务、自动重试和没有证据的后续不连回线。"
+          : "") +
         critical +
         (packet.interactive
           ? "\n交互式画布。总图聚焦 5–8 个核心职责，子图每层 2–5 个关键判断。给出简明中文，不复述上级标题。逐一核对同一条件的并列例外、阈值、失败和兜底结果。仅当存在未解释的新实现依据时填写 inspect。"
@@ -225,6 +228,7 @@ export function parseBusiness(content: string, packet: Packet, focus?: Focus): B
     const from = a.id,
       to = b.id;
     const evidence = refs(item.refs, where);
+    if (item.resume === true && (focus || evidence.length < 2)) continue;
     // Keep the actual hand-off first, then the two declarations for navigation.
     const proof = new Map([...evidence, a.evidence[0], b.evidence[0]].map((ref) => [location(ref), ref]));
     links.push({
@@ -234,17 +238,19 @@ export function parseBusiness(content: string, packet: Packet, focus?: Focus): B
       title: field(item.title, 50),
       detail: field(item.detail),
       evidence: [...proof.values()],
+      ...(item.resume === true ? { resume: true as const } : {}),
     });
   }
   const layer = { title: focus ? field(row.title ?? focus.node.title, 90) : "全局业务逻辑", nodes, links };
   if (focus) return { layer };
-  if (!projectGraphComplete({ nodes: nodes.map((n) => ({ ...n, scenes: [] })), links }))
+  layer.links = validatedContinuations(layer);
+  if (!projectGraphComplete({ nodes: nodes.map((n) => ({ ...n, scenes: [] })), links: layer.links }))
     throw Error("每个 entry 都要连接具体 responsibility，所有 responsibility 都要通向 outcome。");
   // Top-level responsibilities always receive one bounded review. Include actual
   // hand-offs so that a dispatcher and a cross-file callee can be read together.
   for (const n of nodes)
     if (n.role === "responsibility") {
-      const handoffs = links
+      const handoffs = layer.links
         .filter((l) => l.from === n.id || l.to === n.id)
         .flatMap((l) => l.evidence.slice(0, 2));
       n.inspect = [

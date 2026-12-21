@@ -42,6 +42,7 @@ function load(compiler) {
 }
 const {
   ReviewClock,
+  AnalysisProgress,
   ReviewDetails,
   edgeTextWidth,
   logicLayout,
@@ -49,6 +50,15 @@ const {
   readLayoutReport,
   scriptStructure,
 } = load();
+
+test("analysis meters expose verified counts and keep the initial scan indeterminate", () => {
+  const meter = (total) =>
+    renderToStaticMarkup(createElement(AnalysisProgress, { label: "业务建图", done: 2, total }));
+  assert.match(meter(5), /<progress[^>]+aria-label="业务建图"/);
+  assert.match(meter(5), /value="2"/);
+  assert.match(meter(5), /max="5"/);
+  assert.doesNotMatch(meter(undefined), /value=|max=|NaN/);
+});
 
 test("a review measures the first completed message, retries and cleanup without double counting", () => {
   let now = 0;
@@ -109,6 +119,43 @@ test("a review measures the first completed message, retries and cleanup without
   const html = renderToStaticMarkup(createElement(ReviewDetails, { time }));
   for (const word of ["最近一批", "3.63 秒", "等待首条消息", "320 ms", "合并保存", "清理 CLI 进程", "重试等待"])
     assert.ok(html.includes(word));
+});
+
+test("a waiting outcome gets an outer return lane without changing the forward ranks or the interactive wire IDs", () => {
+  const layer = {
+    business: true,
+    nodes: ["entry", "responsibility", "outcome", "outcome"].map((projectRole, i) => ({
+      id: String(i),
+      title: "节点" + i,
+      projectRole,
+    })),
+    edges: [
+      [0, 1],
+      [1, 2],
+      [1, 3],
+    ].map(([from, to]) => ({ from, to, kind: "condition", label: "条件" })),
+  };
+  const resume = { from: 2, to: 0, kind: "event", label: "用户确认后继续", resume: true };
+  const graph = { ...layer, edges: [layer.edges[0], resume, ...layer.edges.slice(1)] };
+  for (const [w, h] of [
+    [1290, 550],
+    [420, 760],
+  ]) {
+    const original = businessLayout(layer, w, h);
+    const out = logicLayout(graph, w, true, h, () => assert.fail("must not trigger fallback"));
+    assert.deepEqual(out.nodes, original.nodes);
+    assert.equal(out.wires.length, 4);
+    assert.deepEqual(
+      out.wires.map((x) => x.id),
+      [0, 1, 2, 3],
+    );
+    assert.equal(out.wires[2].path, original.wires[1].path);
+    const back = out.wires[1];
+    assert.ok(back.y > original.height && back.y + 12 < out.height);
+    assert.ok(back.x - back.w / 2 >= 0 && back.x + back.w / 2 <= out.width);
+    assert.doesNotMatch(back.path, /NaN|Infinity/);
+    assert.ok(out.nodes.every((n) => n.y + n.h / 2 < back.y - 12));
+  }
 });
 
 test("graph diagnostics distinguish fallback conditions, constrain inputs and size mixed labels", () => {

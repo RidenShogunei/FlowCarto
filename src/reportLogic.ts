@@ -63,15 +63,16 @@ export class ReportLogic {
     const draft = model.draft;
     const draftAtlas =
       draft && (live || draft.revision === revision.id)
-        ? fromReport(draft.report, draft.revision, true)
+        ? fromReport(draft.report, draft.revision, true, revision)
         : undefined;
-    const current = model.report && fromReport(model.report, revision.id, false);
+    const current = model.report && fromReport(model.report, revision.id, false, revision);
     const fallback =
       live && model.fallback
         ? fromReport(
             model.fallback.report,
             model.fallback.revision,
             model.fallback.report.coverage?.complete === false,
+            base,
           )
         : undefined;
     const draftCurrent = draft?.revision === revision.id ? draftAtlas : undefined;

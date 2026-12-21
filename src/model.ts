@@ -306,7 +306,7 @@ export interface ModelFlow {
 
 export type ProjectLogicRole = "entry" | "responsibility" | "outcome";
 export type ProjectLogicNode = Explanation & { id: string; role: ProjectLogicRole; scenes: string[] };
-export type ProjectLogicLink = Explanation & { id: string; from: string; to: string };
+export type ProjectLogicLink = Explanation & { id: string; from: string; to: string; resume?: true };
 export interface ModelProjectLogic {
   nodes: ProjectLogicNode[];
   links: ProjectLogicLink[];

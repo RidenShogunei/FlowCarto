@@ -218,8 +218,9 @@ export class ModelAnalysis {
       resume,
       priorCount(this.priorTasks, selection),
     );
-    // Don't pay for a batch of local explanations just before replacing its map.
-    if (this.automatic.view().pending && changes?.status) this.watch.cancel();
+    // Avoid starting another request during the rebuild debounce. A save
+    // can withdraw that rebuild, so only cancel active work when it starts.
+    if (this.automatic.view().pending && changes?.status === "waiting") this.watch.cancel();
   }
 
   setAuto(enabled: boolean, selection?: ModelScopeSelection) {

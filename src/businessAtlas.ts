@@ -1,10 +1,17 @@
 import type { ModelReport, SourceRef } from "./model";
 import type { LogicAtlas, LogicLayer } from "./projectLogic";
 import type { BusinessLayer } from "./businessModel";
+import { awaitsInput, overviewLinks } from "./businessResume.ts";
+import type { Revision } from "./session";
 
 /** No paths sent by the model reach the webview. Both the root and the directory
  * point to the same materialized child, and only the host can attach source text. */
-export function businessAtlas(report: ModelReport, revision: number, partial: boolean): LogicAtlas | undefined {
+export function businessAtlas(
+  report: ModelReport,
+  revision: number,
+  partial: boolean,
+  snapshot?: Pick<Revision, "id" | "files">,
+): LogicAtlas | undefined {
   const state = report.business;
   const top = state?.tasks.overview?.layer;
   if (!state || state.version !== 1 || !top) return;
@@ -42,6 +49,7 @@ export function businessAtlas(report: ModelReport, revision: number, partial: bo
         terminal: !open,
         evidence,
         projectRole: depth === 0 ? item.role : undefined,
+        awaitingInput: depth === 0 && awaitsInput(item),
         pending: pending
           ? state.deferred?.includes(id)
             ? "可按需继续拆解"
@@ -53,12 +61,22 @@ export function businessAtlas(report: ModelReport, revision: number, partial: bo
       if (depth === 0 && open)
         routes.push({ id, path: sub, title: item.title, category: "core", trigger: item.detail });
     }
-    for (const edge of layer.links) {
+    const links =
+      depth === 0 ? overviewLinks(layer, snapshot?.id === revision ? snapshot : undefined) : layer.links;
+    for (const edge of links) {
       const from = positions.get(edge.from),
         to = positions.get(edge.to),
         evidence = accepted(edge.evidence);
       if (from !== undefined && to !== undefined && from !== to && evidence.length)
-        next.edges.push({ from, to, kind: "condition", label: edge.title, when: edge.detail, evidence });
+        next.edges.push({
+          from,
+          to,
+          kind: edge.resume ? "event" : "condition",
+          resume: edge.resume,
+          label: edge.title,
+          when: edge.detail,
+          evidence,
+        });
     }
     if (!next.nodes.length) {
       delete layers[path];

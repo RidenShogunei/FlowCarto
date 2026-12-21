@@ -436,6 +436,19 @@
 .pl-end.changed {
   fill: var(--changed-wire);
 }
+.pl-end.resume {
+  fill: var(--a);
+}
+.pl-lines [data-resume] .pl-wire {
+  stroke-dasharray: 7 5;
+}
+.pl-lines [data-resume] .pl-wire.normal {
+  stroke: var(--a);
+}
+.pl-block[data-awaiting] .pl-node-cap,
+.pl-label[data-resume].normal {
+  color: var(--a);
+}
 .pl-pipe {
   stroke: color-mix(in srgb, var(--b) 8%, transparent);
   stroke-width: 6;

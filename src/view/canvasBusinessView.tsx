@@ -4,7 +4,7 @@ import type { BusinessChange } from "../businessChanges";
 import type { LogicAction, LogicAtlas, LogicLayer } from "../projectLogic";
 import type { SourceRef } from "../model";
 import { LogicPlot, wireKey, type Camera } from "./instrumentPlot";
-import { ReviewDetails, reviewStages } from "./reviewTiming";
+import { AnalysisProgress, ReviewDetails, reviewStages } from "./reviewTiming";
 import { withAddition } from "./growthGraph";
 
 type Api = (url: string, method?: string) => Promise<Response>;
@@ -247,12 +247,12 @@ export function BusinessCanvas({
     (changes?.status === "failed" ? "改动解读未完成，仍可查看源码差异" : undefined);
   const enable = (
     <button className="fc-primary" onClick={() => void action("enable")}>
-      {view.previousModel ? "启用新配置" : atlas ? "恢复智能更新" : "启用 AI 业务图"}
+      {view.previousModel ? "沿用原图并启用新模型" : atlas ? "恢复智能更新" : "启用 AI 业务图"}
     </button>
   );
   const status = (
     <div className="fc-business-status">
-      {view.previousModel && <span>保留上一模型的图 · 新配置为 {modelLabel}</span>}
+      {view.previousModel && <span>已保留业务图和分析进度 · 新配置为 {modelLabel}</span>}
       {view.cachedAt && (
         <span title={new Date(view.cachedAt).toLocaleString()}>
           {view.restored ? "已从本地恢复" : "已保存到本地"}
@@ -261,11 +261,13 @@ export function BusinessCanvas({
       )}
       <span className={enabled ? "fc-on" : ""}>{label}</span>
       {progress && items.length > 0 && (
-        <span role="status">
+        <span>
           {progress.total > 0 && (
             <>
-              AI 已解读 {progress.done}/{progress.total}
+              <AnalysisProgress label="改动解读" done={progress.done} total={progress.total} />
               {!!progress.active.length && " · 本批 " + progress.active.length + " 处"}
+              {!!progress.superseded && !progress.active.length && " · 上一批已过期，等待收尾"}
+              {!!progress.queued && " · 排队 " + progress.queued + " 处"}
               {progress.phase && " · " + reviewStages[progress.phase]}
               {!!progress.failed.length && " · " + progress.failed.length + " 处失败"}
             </>
@@ -296,11 +298,19 @@ export function BusinessCanvas({
         </span>
       )}
       {!!view.retries && <span>重试 {view.retries} 次</span>}
-      {view.tasks > 0 && (
-        <span>
-          已核对 {view.verified}/{view.tasks} 项 · 已读 {view.files}/{view.total} 个文件 · 建图请求 {view.rounds}{" "}
-          次
-        </span>
+      {(view.tasks > 0 || busy || snapshot.indexing) && (
+        <>
+          <AnalysisProgress
+            label={snapshot.indexing ? "核对索引" : "业务建图"}
+            done={view.verified}
+            total={snapshot.indexing || (busy && view.verified === view.tasks) ? undefined : view.tasks}
+          />
+          {view.total !== undefined && (
+            <span>
+              已读 {view.files}/{view.total} 个文件 · 建图请求 {view.rounds} 次
+            </span>
+          )}
+        </>
       )}
       {atlas && (
         <span>
@@ -485,7 +495,13 @@ export function BusinessCanvas({
           <aside>
             <div className="fc-head">
               <strong>
-                {panel.kind === "changes" ? "业务变化 · 对比首次业务图" : wire ? "交接条件" : "业务规则"}
+                {panel.kind === "changes"
+                  ? "业务变化 · 对比首次业务图"
+                  : wire?.resume
+                    ? "跨轮继续条件"
+                    : wire
+                      ? "交接条件"
+                      : "业务规则"}
               </strong>
               <button aria-label="关闭详情" onClick={() => show(undefined)}>
                 ×

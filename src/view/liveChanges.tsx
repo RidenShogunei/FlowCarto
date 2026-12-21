@@ -1,4 +1,4 @@
-import { ReviewDetails, reviewStages } from "./reviewTiming";
+import { AnalysisProgress, ReviewDetails, reviewStages } from "./reviewTiming";
 import type { BusinessChanges, BusinessChange, ChangeTarget } from "../businessChanges";
 import { candidates, factSummary, localRuleText, visibleFact, type Topic } from "../changeTopics";
 import type { Send } from "./sourceControl";
@@ -148,7 +148,10 @@ function stage(live: BusinessChanges, active: boolean) {
   if (!active) return p.done ? "AI 未开启 · 已有 " + p.done + " 处解读" : "AI 未开启";
   if (!live.status) return "AI 暂停";
   if (live.status === "waiting") return "等待合并保存";
-  if (live.status === "reading") return p.phase ? "AI · " + reviewStages[p.phase] : "AI 解读中";
+  if (live.status === "reading") {
+    if (p.superseded && !p.active.length) return "上一批已过期，等待收尾";
+    return p.phase ? "AI · " + reviewStages[p.phase] : "AI 解读中";
+  }
   if (live.status === "failed") return p.timeout ? "AI 解读超时" : "AI 解读失败";
   return "AI 解读完成";
 }
@@ -218,7 +221,8 @@ export function ChangeBar({
           <span className="lc-ai">
             {global && full.round ? "本轮 · " : ""}
             {stage(live, active)}
-            {active && !!p?.total && " " + p.done + "/" + p.total}
+            {active && !!p?.total && <AnalysisProgress label="改动解读" done={p.done} total={p.total} />}
+            {active && !!p?.queued && " · 排队 " + p.queued + " 处"}
             {!!p?.failed.length && " · " + p.failed.length + " 处未成功"}
             {live.status === "reading" && p?.since && <Elapsed since={p.since} />}
             {local > 0 && !!p?.total && " · " + local + " 处仅本地"}

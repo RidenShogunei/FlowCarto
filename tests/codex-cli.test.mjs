@@ -95,7 +95,11 @@ async function install(t, mode = "success") {
     checks: () => lines(join(bin, "checks.jsonl")),
     pids: async () => {
       for (let i = 0; i < 500; i++) {
-        if (existsSync(join(bin, "pids.json"))) return JSON.parse(await readFile(join(bin, "pids.json"), "utf8"));
+        // Windows may expose the file between creation and the first write.
+        if (existsSync(join(bin, "pids.json"))) {
+          const contents = await readFile(join(bin, "pids.json"), "utf8");
+          if (contents.trim()) return JSON.parse(contents);
+        }
         await delay(10);
       }
       assert.fail("The fixture did not start");

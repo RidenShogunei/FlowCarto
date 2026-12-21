@@ -1,3 +1,4 @@
+import { resumeLanes, route } from "./wireRoute";
 import { edgeTextWidth, type LayoutReason } from "../layoutDiagnostics";
 import { businessLayout } from "./businessLayout";
 import { Graph, layout } from "@dagrejs/dagre";
@@ -13,22 +14,6 @@ export interface LogicLayout {
   height: number;
   headings?: { title: string; x: number }[];
   rows?: number;
-}
-
-function route(points: Point[]) {
-  const at = (p: Point) => p.x.toFixed(1) + " " + p.y.toFixed(1);
-  let d = "M" + at(points[0]);
-  for (let i = 1; i < points.length - 1; i++) {
-    const p = points[i];
-    const step = (q: Point) => {
-      const dx = q.x - p.x,
-        dy = q.y - p.y,
-        r = Math.min(0.42, 12 / (Math.hypot(dx, dy) || 1));
-      return at({ x: p.x + dx * r, y: p.y + dy * r });
-    };
-    d += " L" + step(points[i - 1]) + " Q" + at(p) + " " + step(points[i + 1]);
-  }
-  return d + " L" + at(points.at(-1)!);
 }
 
 function candidate(layer: LogicLayer, space: number, code: boolean, dir: string, dense = false): LogicLayout {
@@ -196,7 +181,9 @@ export function logicLayout(
   code: boolean,
   height?: number,
   onFallback?: (reason: LayoutReason) => void,
-) {
+): LogicLayout {
+  if (layer.edges.some((e) => e.resume))
+    return resumeLanes(layer, (body) => logicLayout(body, space, code, height, onFallback));
   if (layer.business && height) {
     const ordered = businessLayout(layer, space, height, onFallback);
     if (ordered) return ordered;
@@ -327,6 +314,8 @@ export function projectLayout(
   height = 600,
   settled = true,
 ): LogicLayout {
+  if (layer.edges.some((e) => e.resume))
+    return resumeLanes(layer, (body) => projectLayout(body, space, slots, height, settled));
   const columns = [
     { role: "entry", title: "入口" },
     { role: "responsibility", title: "核心职责" },

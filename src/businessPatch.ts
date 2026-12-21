@@ -173,7 +173,7 @@ export class PatchContext {
     const queue = [...new Set(anchors.map((a) => a.root))].map((from) => ({ from, at: from, via: "" }));
     for (const { from, at, via } of queue) {
       for (const edge of links) {
-        if ("overview/" + edge.from !== at) continue;
+        if (edge.resume || "overview/" + edge.from !== at) continue;
         const id = "overview/" + edge.to,
           node = this.nodes.get(id),
           ref = edge.evidence[0] ?? node?.evidence[0];

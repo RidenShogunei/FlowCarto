@@ -16,7 +16,7 @@ export type Camera = {
 };
 export const nameKey = (node: LogicAction) => node.id ?? node.title;
 export const wireKey = (layer: LogicLayer, e: LogicWire) =>
-  JSON.stringify([nameKey(layer.nodes[e.from]), nameKey(layer.nodes[e.to]), e.label, e.kind]);
+  JSON.stringify([nameKey(layer.nodes[e.from]), nameKey(layer.nodes[e.to]), e.label, e.kind, e.resume]);
 export type Housing = { layer: LogicLayer; index: number; path: string };
 const portId = (path: string) => "part-" + path.replaceAll("/", "-");
 const two = (i: number) => String(i + 1).padStart(2, "0");
@@ -42,9 +42,9 @@ export function transition(change: () => void) {
 
 function Context({ shell, select }: { shell: Housing; select: (index?: number) => void }) {
   const { layer, index, path } = shell;
-  const before = layer.edges.filter((e) => e.to === index).map((e) => e.from);
+  const before = layer.edges.filter((e) => !e.resume && e.to === index).map((e) => e.from);
   const after = layer.edges
-    .filter((e) => e.from === index)
+    .filter((e) => !e.resume && e.from === index)
     .map((e) => e.to)
     .filter((i) => !before.includes(i));
   const local = layer.nodes[index].addition === "local";
@@ -155,7 +155,7 @@ export function LogicPlot({
   const graph = { ...layer, edges: edgeList.map((i) => layer.edges[i]) };
   const topology = JSON.stringify([
     graph.nodes.map((n) => [nameKey(n), n.projectRole]),
-    graph.edges.map((e) => [e.from, e.to, e.label]),
+    graph.edges.map((e) => [e.from, e.to, e.label, e.resume]),
   ]);
   const space = size.w - 8,
     height = size.h - 12;
@@ -255,7 +255,7 @@ export function LogicPlot({
   const highlighted = scene && layer.nodes.some((n) => n.scenes?.includes(scene)) ? scene : undefined;
   const describe = (e: LogicWire) =>
     layer.nodes[e.from].title +
-    (e.integration === "shared" ? " · " : " → ") +
+    (e.resume ? " · 用户继续 → " : e.integration === "shared" ? " · " : " → ") +
     layer.nodes[e.to].title +
     " · " +
     e.label;
@@ -319,7 +319,7 @@ export function LogicPlot({
                   <stop offset=".52" stopColor="var(--b)" />
                   <stop offset="1" stopColor="var(--c)" />
                 </linearGradient>
-                {["normal", "active", "changed"].map((c) => (
+                {["normal", "active", "changed", "resume"].map((c) => (
                   <marker
                     id={id + c}
                     key={c}
@@ -353,6 +353,7 @@ export function LogicPlot({
                     key={i}
                     data-tone={c}
                     data-kind={e.kind}
+                    data-resume={e.resume}
                     data-integration={e.integration}
                     opacity={c === "normal" && (reviewing || focus >= 0 || wire || highlighted) ? 0.24 : 1}
                   >
@@ -372,12 +373,19 @@ export function LogicPlot({
                       d={w.path}
                       fill="none"
                       className={"pl-wire " + c}
-                      style={c === "normal" && !e.integration ? { stroke: "url(#" + id + "beam)" } : undefined}
+                      style={
+                        c === "normal" && !e.integration && !e.resume
+                          ? { stroke: "url(#" + id + "beam)" }
+                          : undefined
+                      }
                       markerStart={"url(#" + id + "source)"}
                       markerEnd={
                         e.integration === "shared"
                           ? undefined
-                          : "url(#" + id + (e.integration ? "changed" : c) + ")"
+                          : "url(#" +
+                            id +
+                            (e.integration ? "changed" : e.resume && c === "normal" ? "resume" : c) +
+                            ")"
                       }
                     />
                   </g>
@@ -398,29 +406,32 @@ export function LogicPlot({
                   ? !neighbor && !chosen
                   : !!highlighted && !matched;
               const ref = n.evidence[0],
-                label = n.projectRole
-                  ? roles[n.projectRole]
-                  : n.part === "flow"
-                    ? "流程"
-                    : n.part === "module"
-                      ? "组件"
-                      : n.part === "file"
-                        ? "文件"
-                        : n.part === "block"
-                          ? "代码块"
-                          : n.part === "call"
-                            ? "调用"
-                            : n.part === "symbol"
-                              ? "定义"
-                              : n.part === "statement"
-                                ? "语句"
-                                : "步骤";
+                label = n.awaitingInput
+                  ? "等待输入"
+                  : n.projectRole
+                    ? roles[n.projectRole]
+                    : n.part === "flow"
+                      ? "流程"
+                      : n.part === "module"
+                        ? "组件"
+                        : n.part === "file"
+                          ? "文件"
+                          : n.part === "block"
+                            ? "代码块"
+                            : n.part === "call"
+                              ? "调用"
+                              : n.part === "symbol"
+                                ? "定义"
+                                : n.part === "statement"
+                                  ? "语句"
+                                  : "步骤";
               const icon = n.icon ?? (n.part === "call" ? "arrow" : n.part ? "code" : "branch");
               return (
                 <div
                   className="pl-block"
                   data-id={p.id}
                   data-role={n.projectRole}
+                  data-awaiting={n.awaitingInput || undefined}
                   data-addition={n.addition}
                   key={nameKey(n)}
                   data-active={chosen}
@@ -526,6 +537,7 @@ export function LogicPlot({
                   key={i}
                   type="button"
                   className={"pl-label " + tone(e)}
+                  data-resume={e.resume}
                   data-integration={e.integration}
                   data-junction={!!layer.business && p.w <= 16}
                   aria-pressed={wire === e}

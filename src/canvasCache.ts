@@ -16,6 +16,7 @@ const pack = promisify(gzip),
   unpack = promisify(gunzip);
 const maxBytes = 128 * 1024 * 1024;
 export type StoredMap = {
+  serviceKey?: string;
   baseline: Pick<Revision, "id" | "createdAt" | "files" | "inventory">;
   report: ModelReport;
   // A newer graph can finish before its change notes. Keep their original
@@ -61,7 +62,7 @@ export function cachedView(saved: StoredMap): NonNullable<ReturnType<typeof busi
     if (saved.review.baseline.id >= baseline.id) throw Error("无效的改动对比修订");
     cachedView({ ...saved, baseline: saved.review.baseline, report: saved.review.report, review: undefined });
   }
-  const atlas = businessAtlas(report, baseline.id, !report.coverage.complete);
+  const atlas = businessAtlas(report, baseline.id, !report.coverage.complete, baseline);
   if (!atlas || !atlas.layers.project || !Array.isArray(saved.notes)) throw Error("缺少业务总图");
   for (const task of Object.values(report.business.tasks)) {
     const refs = [
@@ -85,16 +86,16 @@ export function cachedView(saved: StoredMap): NonNullable<ReturnType<typeof busi
   return atlas;
 }
 
-// Shared atomic storage. Keep index data independent of model-specific maps.
+// Shared atomic storage for project maps and indexes.
 export class LocalCache<T> {
-  private path: string;
+  protected readonly path: string;
   private waiting?: T;
   private active?: Promise<void>;
   private previous?: string;
   constructor(
     private key: string,
-    private notify: (error?: string, time?: number) => void,
-    private dir: string,
+    protected readonly notify: (error?: string, time?: number) => void,
+    protected readonly dir: string,
     private validate: (data: T) => unknown,
     private label: string,
   ) {
@@ -172,5 +173,43 @@ export class CanvasCache extends LocalCache<StoredMap> {
     dir = join(homedir(), ".flowcarto", "codex", "maps"),
   ) {
     super(key, notify, dir, cachedView, "业务图");
+  }
+  async forService(serviceKey?: string, alternatives: string[] = [], manual = false) {
+    const saved = await this.read();
+    if (saved) {
+      // A project map is reusable across providers. Automatic access to the
+      // next provider is never inherited from an older saved configuration.
+      if (manual || !serviceKey || saved.map.serviceKey !== serviceKey) saved.map.follow = false;
+      return saved;
+    }
+    // Only try old service keys derived for this exact project, never
+    // enumerate or guess the owner of a different project's encrypted maps.
+    if (!serviceKey) return;
+    const migrated = this.path + ".migrated";
+    for (const path of [this.path, migrated]) {
+      try {
+        await stat(path);
+        return;
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") return;
+      }
+    }
+    let prior;
+    for (const key of [serviceKey, ...alternatives]) {
+      prior = await new CanvasCache(key, this.notify, this.dir).read();
+      if (!prior) continue;
+      prior.map.serviceKey = key;
+      if (manual || key !== serviceKey) prior.map.follow = false;
+      break;
+    }
+    if (!prior) return;
+    this.write(prior.map);
+    await this.flush();
+    // Preserve the old installation's copy but don't resurrect it after
+    // the user explicitly clears a migrated project.
+    if (await stat(this.path).catch(() => undefined)) {
+      await writeFile(migrated, "", { mode: 0o600 }).catch(() => this.notify("无法保存旧图迁移标记。"));
+    }
+    return prior;
   }
 }

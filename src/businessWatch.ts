@@ -2,6 +2,7 @@ import { ReviewClock, type ReviewPhase, type ReviewTiming } from "./reviewClock"
 import type { ScanDiagnostics, ScanEvent } from "./scanDiagnostics";
 import { projectPatch, validatePatch } from "./businessPatch";
 import { reviewRetry } from "./reviewRetry";
+import { ReviewQueue } from "./reviewQueue";
 import {
   BusinessBaseline,
   sameSelection,
@@ -107,7 +108,11 @@ export class BusinessWatch {
   private pending?: ReturnType<BusinessBaseline["compare"]>;
   private timer?: ReturnType<typeof setTimeout>;
   private request?: AbortController;
+  private batch?: AbortController;
+  private retire?: ReturnType<typeof setTimeout>;
+  private staleSince?: number;
   private inFlight: LocalQuestion[] = [];
+  private queue = new ReviewQueue();
   private round?: Revision;
   private overview?: ReturnType<BusinessBaseline["compare"]>;
   private displayed?: BusinessChanges;
@@ -204,9 +209,11 @@ export class BusinessWatch {
   cancel() {
     clearTimeout(this.timer);
     this.timer = undefined;
+    this.clearRetirement();
     this.request?.abort();
     this.request = undefined;
     this.inFlight = [];
+    this.queue.clear();
     this.since = undefined;
     this.phase = undefined;
     this.lastBatch = undefined;
@@ -217,6 +224,33 @@ export class BusinessWatch {
   }
   private missing() {
     return this.pending?.questions.filter((q) => !this.memo.has(q.hash) && !this.failed.has(q.key)) ?? [];
+  }
+  private applicable(q: LocalQuestion) {
+    return this.pending?.questions.some((n) => n.key === q.key && n.hash === q.hash);
+  }
+  private clearRetirement() {
+    clearTimeout(this.retire);
+    this.retire = undefined;
+    this.staleSince = undefined;
+  }
+  // Abort only the transport, never the queue. Allow a quiet window for
+  // adjacent edits, but don't block older queued work behind a stale CLI.
+  private checkRetirement() {
+    const batch = this.batch;
+    if (!batch || this.inFlight.some((q) => this.applicable(q))) {
+      this.clearRetirement();
+      return;
+    }
+    const grace = Math.max(1000, this.delay);
+    this.staleSince ??= performance.now();
+    const remaining = this.staleSince + grace * 3 - performance.now();
+    clearTimeout(this.retire);
+    this.retire = setTimeout(
+      () => {
+        if (this.batch === batch && !this.inFlight.some((q) => this.applicable(q))) batch.abort();
+      },
+      Math.max(0, Math.min(grace, remaining)),
+    );
   }
   // Never evict answers still needed by the live comparison to make room for undo history.
   private prune() {
@@ -255,6 +289,9 @@ export class BusinessWatch {
       });
       const impact = value.state.impact;
       const preferLocal = impact?.patchable && (this.reviewing || branches.length > 0);
+      const active = live
+        ? this.inFlight.filter((q) => questions.get(q.key)?.hash === q.hash).map((q) => q.key)
+        : [];
       return {
         ...value.state,
         items,
@@ -268,9 +305,10 @@ export class BusinessWatch {
           lastBatch: live ? this.lastBatch : undefined,
           done,
           total: value.questions.length,
-          active: live
-            ? this.inFlight.filter((q) => questions.get(q.key)?.input === q.input).map((q) => q.key)
-            : [],
+          active,
+          queued:
+            live && status ? Math.max(0, value.questions.length - done - active.length - this.failed.size) : 0,
+          superseded: live ? this.inFlight.length - active.length : 0,
           failed: live ? [...this.failed] : [],
           since: live ? this.since : undefined,
           timeout: live && this.timedOut,
@@ -326,7 +364,6 @@ export class BusinessWatch {
       const incoming = graph.compare(revision, this.history, round);
       this.overview = round ? graph.compare(revision, this.history) : undefined;
       const full = this.overview ?? incoming;
-      if (changed) this.lastBatch = undefined;
       this.diagnostics?.record({
         stage: "business-diff",
         outcome: incoming.state.index === "ready" ? "ready" : "partial",
@@ -356,31 +393,36 @@ export class BusinessWatch {
       const previous = new Map(this.pending?.questions.map((q) => [q.key, q.hash]));
       const retained = new Set(incoming.questions.filter((q) => previous.get(q.key) === q.hash).map((q) => q.key));
       for (const key of this.failed) if (!retained.has(key)) this.failed.delete(key);
+      const hashes = new Set(incoming.questions.map((q) => q.hash));
+      for (const hash of this.retry) if (!hashes.has(hash)) this.retry.delete(hash);
+      if (!this.failed.size) this.timedOut = false;
       this.pending = incoming;
       this.prune();
     }
-    if (!profile || !this.pending?.state.items.length) {
+    if (!profile || !this.pending?.questions.length) {
       this.cancel();
       return;
     }
-    const batch = this.pending;
-    if (this.request) {
-      // Keep the useful part of a running batch when another file is saved.
-      if (this.inFlight.some((q) => batch.questions.some((n) => n.key === q.key && n.input === q.input))) {
-        this.paint("reading");
-        return;
-      }
-      this.cancel();
-    }
-    if (!refresh || changed) {
+    if (!changed && !refresh && !this.request && !this.timer) {
       this.failed.clear();
       this.retry.clear();
       this.timedOut = false;
     }
-    if (!this.missing().length) {
+    const missing = this.missing();
+    this.queue.reconcile(missing);
+    if (!missing.length) {
+      if (this.request) this.cancel();
       clearTimeout(this.timer);
       this.timer = undefined;
+      this.since = undefined;
       this.finish();
+      return;
+    }
+    // Keep exactly one transport alive through a burst of saves. Replacing
+    // even the last question must not restart CLI startup on every keystroke.
+    if (this.request) {
+      this.checkRetirement();
+      this.paint("reading");
       return;
     }
     if (this.timer) {
@@ -391,10 +433,9 @@ export class BusinessWatch {
     this.paint("waiting");
     // Use a bounded delay from the first save. A continuous stream cannot
     // postpone the first request indefinitely.
-    const queued = performance.now();
     this.timer = setTimeout(() => {
       this.timer = undefined;
-      void this.run(profile, Math.round(performance.now() - queued));
+      void this.run(profile);
     }, this.delay);
   }
   private async review(profile: ModelProfile, signal: AbortSignal, input: LocalQuestion[], queueMs: number) {
@@ -420,6 +461,9 @@ export class BusinessWatch {
       const { entries, invalid } = await reviewRetry(
         signal,
         () => {
+          if (!input.some((q) => this.applicable(q))) {
+            return Promise.resolve({ entries: new Map<string, Explanation>(), invalid: false });
+          }
           clock.attempt();
           return explain(profile, signal, input, clock);
         },
@@ -427,7 +471,7 @@ export class BusinessWatch {
       );
       if (signal.aborted) return;
       for (const q of input) {
-        if (!this.pending?.questions.some((n) => n.key === q.key && n.input === q.input)) {
+        if (!this.applicable(q)) {
           skipped++;
           continue;
         }
@@ -460,34 +504,41 @@ export class BusinessWatch {
       });
     }
   }
-  private async run(profile: ModelProfile, queueMs: number) {
+  private async run(profile: ModelProfile) {
     const controller = (this.request = new AbortController());
     const current = () => this.request === controller && !controller.signal.aborted;
     try {
       while (current()) {
-        const missing = this.missing();
-        if (!missing.length) break;
-        // Drain untouched work first. Give omitted or invalid rows one more
-        // opportunity without paying again for successful siblings.
-        const fresh = missing.filter((q) => !this.retry.has(q.hash));
-        const input = (fresh.length ? fresh : missing).slice(0, 6);
+        const { input, queueMs } = this.queue.next(this.missing(), this.retry);
+        if (!input.length) break;
         this.inFlight = input;
+        const batch = (this.batch = new AbortController());
         this.phase = "prepare";
         this.since = Date.now();
         this.paint("reading");
         this.publish();
-        await this.review(profile, controller.signal, input, queueMs);
-        queueMs = 0;
-      }
-    } catch (e) {
-      if (current()) {
-        this.timedOut =
-          !!e &&
-          typeof e === "object" &&
-          "kind" in e &&
-          ["idle", "total", "first-output"].includes(String(e.kind));
-        for (const q of this.inFlight)
-          if (this.pending?.questions.some((n) => n.key === q.key && n.input === q.input)) this.failed.add(q.key);
+        try {
+          await this.review(profile, AbortSignal.any([controller.signal, batch.signal]), input, queueMs);
+        } catch (e) {
+          if (!current()) return;
+          if (batch.signal.aborted) continue;
+          const valid = input.filter((q) => this.applicable(q));
+          if (!valid.length) continue;
+          this.timedOut =
+            !!e &&
+            typeof e === "object" &&
+            "kind" in e &&
+            ["idle", "total", "first-output"].includes(String(e.kind));
+          for (const q of valid) this.failed.add(q.key);
+          // A transport failure (including authentication or quota) is not
+          // permission to issue a stream of new requests.
+          break;
+        } finally {
+          if (this.batch === batch) {
+            this.clearRetirement();
+            this.batch = undefined;
+          }
+        }
       }
     } finally {
       if (current()) {

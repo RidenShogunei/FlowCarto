@@ -219,7 +219,7 @@ export class CanvasBusiness {
     this.state.gaps = analysis?.gaps.map((g) => g.module + " · " + g.reason);
   }
   private display(rev: Revision, report: ModelReport, partial: boolean) {
-    const atlas = businessAtlas(report, rev.id, partial);
+    const atlas = businessAtlas(report, rev.id, partial, rev);
     if (!atlas) return;
     const changed = this.shown !== rev;
     this.metrics(report);
@@ -238,7 +238,7 @@ export class CanvasBusiness {
     const edits = ruleEdits(base, files, id);
     if (!edits) return;
     const report = this.initial?.report;
-    const atlas = report && businessAtlas(report, base.id, !report.coverage?.complete);
+    const atlas = report && businessAtlas(report, base.id, !report.coverage?.complete, base);
     return {
       ...this.view,
       ...(!this.request && { rounds: 0, retries: 0 }),
@@ -265,24 +265,13 @@ export class CanvasBusiness {
     this.emit();
   }
   modelChanged() {
+    // Provider consent belongs to the connection. The verified map, sources,
+    // accepted notes and pending child tasks still belong to this workspace.
     this.pause();
-    this.stamp = undefined;
-    this.draft = undefined;
-    this.checkpoint = undefined;
-    this.initial = undefined;
-    this.started = undefined;
-    this.early = undefined;
-    this.local = undefined;
-    this.depth = 1;
-    this.watch = new BusinessWatch(() => this.refreshNotes(), this.delay);
-    this.state = {
-      enabled: false,
-      rounds: 0,
-      verified: 0,
-      tasks: 0,
-      atlas: this.state.atlas,
-      previousModel: !!this.state.atlas,
-    };
+    this.state.previousModel = !!this.state.atlas;
+    this.state.error = undefined;
+    this.state.rounds = 0;
+    this.state.retries = 0;
     this.emit();
   }
   enable(expand?: "next" | "all" | "review") {
@@ -293,10 +282,16 @@ export class CanvasBusiness {
       if (expand && expand !== "review") this.depth = expand === "all" ? 7 : Math.min(7, this.depth + 1);
       setCliWorkspaceTrust(() => !!this.profile);
       this.state.enabled = true;
+      this.state.previousModel = false;
       this.state.error = undefined;
       if (!this.initial) this.started = this.latest;
       const pending = this.checkpoint?.report.coverage?.analysis?.remainingTasks;
-      this.sync(!!expand || !this.initial || (!!pending && !this.state.imported));
+      // Re-enabling a completed checkpoint must not re-analyse the project,
+      // even if the initial comparison map is older than the checkpoint.
+      if (!expand && !pending && this.checkpoint && this.latest === this.checkpoint.revision) {
+        this.watch.sync(this.latest, selection, this.profile);
+        this.emit();
+      } else this.sync(!!expand || !this.initial || (!!pending && !this.state.imported));
       this.persist();
     } catch (error) {
       this.fail(error);
@@ -345,7 +340,7 @@ export class CanvasBusiness {
     }
     if (!edits) return false;
     if (!edits.length) {
-      const atlas = businessAtlas(report, base.id, !report.coverage?.complete);
+      const atlas = businessAtlas(report, base.id, !report.coverage?.complete, base);
       if (!atlas) return false;
       const changed = this.shown !== rev;
       this.metrics(report);
@@ -363,7 +358,7 @@ export class CanvasBusiness {
       changes.items.some((i) => i.localReason || i.clipped || i.connections?.length)
     )
       return false;
-    const atlas = businessAtlas(report, base.id, !report.coverage?.complete);
+    const atlas = businessAtlas(report, base.id, !report.coverage?.complete, base);
     if (!atlas) return false;
     this.metrics(report);
     this.local = { atlas, revision: rev, edits };

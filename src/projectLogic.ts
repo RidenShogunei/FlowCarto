@@ -17,6 +17,7 @@ export interface LogicAction {
   affected?: boolean;
   explained?: boolean;
   projectRole?: ProjectLogicRole;
+  awaitingInput?: boolean;
   scenes?: string[];
   part?: "module" | "flow" | "file" | "symbol" | "block" | "statement" | "call";
   count?: number;
@@ -29,6 +30,7 @@ export interface LogicAction {
   target?: SourceRef;
 }
 export interface LogicWire {
+  resume?: true;
   integration?: "uses" | "invoked" | "shared" | "optional" | "branch" | "impact";
   from: number;
   to: number;
@@ -259,6 +261,8 @@ export function projectGraphComplete(project: NonNullable<ModelReport["project"]
   const nodes = new Map(project.nodes.map((node) => [node.id, node]));
   const outgoing = new Map(project.nodes.map((node) => [node.id, [] as string[]]));
   for (const link of project.links) {
+    // A future user action cannot complete any part of this request.
+    if (link.resume) continue;
     const from = nodes.get(link.from),
       to = nodes.get(link.to);
     if (from && to && supportedProjectLink(link, from, to)) outgoing.get(from.id)!.push(to.id);
@@ -287,8 +291,13 @@ export function projectGraphComplete(project: NonNullable<ModelReport["project"]
 }
 
 /** Reuse already approved project reports, including partial results. A list is not a chain. */
-export function fromReport(report: ModelReport, revision: number, partial: boolean): LogicAtlas | undefined {
-  if (report.business) return businessAtlas(report, revision, partial);
+export function fromReport(
+  report: ModelReport,
+  revision: number,
+  partial: boolean,
+  snapshot?: Pick<import("./session").Revision, "id" | "files">,
+): LogicAtlas | undefined {
+  if (report.business) return businessAtlas(report, revision, partial, snapshot);
   const layers: Record<string, LogicLayer> = {};
   const top: LogicLayer = (layers.root = { title: "项目如何运转", nodes: [], edges: [] });
   const ids = new Map<number, number>(),

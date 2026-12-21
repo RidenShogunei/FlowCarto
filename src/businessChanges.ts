@@ -93,6 +93,8 @@ export type BusinessChanges = {
     done: number;
     total: number;
     active: string[];
+    queued?: number;
+    superseded?: number;
     failed: string[];
     since?: number;
     timeout?: boolean;
@@ -369,7 +371,8 @@ export class BusinessBaseline {
         const cut = source.lastIndexOf("/"),
           path = source.slice(0, cut),
           key = source.slice(cut + 1);
-        const outgoing = this.report.business!.tasks[path]?.layer?.links.filter((e) => e.from === key) ?? [];
+        const outgoing =
+          this.report.business!.tasks[path]?.layer?.links.filter((e) => !e.resume && e.from === key) ?? [];
         if (source !== id && outgoing.length !== 1) break;
         for (const edge of outgoing) {
           const target = this.nodes.find((e) => e.id === path + "/" + edge.to);

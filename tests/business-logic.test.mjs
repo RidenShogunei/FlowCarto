@@ -4,6 +4,9 @@ import { createServer } from "node:http";
 import test from "node:test";
 import { setTimeout as wait } from "node:timers/promises";
 import { build } from "esbuild";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 const bundle = await build({
   stdin: {
@@ -14,6 +17,7 @@ const bundle = await build({
       "businessAtlas",
       "modelAnalysis",
       "canvasBusiness",
+      "canvasCache",
       "canvasRules",
       "reviewRetry",
       "modelDeadline",
@@ -31,10 +35,13 @@ const bundle = await build({
 const {
   BusinessEvidence,
   BusinessRun,
+  messagesFor,
   parseBusiness,
   businessAtlas,
   ModelAnalysis,
   CanvasBusiness,
+  CanvasCache,
+  sourceHash,
   ruleEdits,
   projectRules,
   reviewRetry,
@@ -114,6 +121,103 @@ test("rejects the launcher-only regression and disconnected business outcomes", 
     /启动/,
   );
   assert.throws(() => parse({ ...overview, edges: [edge("request", "guard", 2)] }), /entry/);
+});
+
+const chatLines = [
+  "def checkout(session_id, reply):",
+  "    state = load_session(session_id)",
+  "    draft = state.pending_order",
+  "    if draft:",
+  "        message = draft.message + reply",
+  "    if not complete(message):",
+  "        state.pending_order = Draft(message=message)",
+  "        save_session(session_id, state)",
+  "        return '请补充邮编'",
+  "    return submit(message)",
+];
+const snapshot = { id: 7, files: { "checkout.py": chatLines.join("\n") } };
+const chatPacket = new BusinessEvidence(snapshot, ["checkout.py"]).packet();
+const waiting = {
+  ...overview,
+  nodes: [
+    { ...node("input", "提交配送要求", 1, "entry"), detail: "依据会话读取配送资料" },
+    node("check", "校验配送地址", 6),
+    node("ok", "完成发货", 10, "outcome"),
+    { ...node("wait", "请求补充邮编", 9, "outcome"), detail: "用户在同一会话补充后可继续下单。" },
+  ],
+  edges: [edge("input", "check", 2), edge("check", "wait", 9), edge("check", "ok", 10)],
+};
+const later = {
+  from: "wait",
+  to: "input",
+  resume: true,
+  title: "补充邮编后继续",
+  detail: "用户补充后，恢复会话中的地址再核对。",
+  refs: ["F1:7", "F1:5"],
+};
+const parseChat = (graph) => parseBusiness(JSON.stringify(graph), chatPacket);
+function chatAtlas(answer, source) {
+  return businessAtlas({ business: { version: 1, tasks: { overview: answer }, gaps: {} } }, 7, false, source)
+    .layers.project;
+}
+test("a next-turn reply is evidence-backed, unique and does not make a user action a normal handoff", () => {
+  assert.match(messagesFor(chatPacket)[0].content, /resume:true/);
+  const answer = parseChat({ ...waiting, edges: [later, ...waiting.edges, later] });
+  assert.equal(answer.layer.links.filter((e) => e.resume).length, 1);
+  const graph = chatAtlas(answer, snapshot);
+  assert.equal(graph.nodes[3].awaitingInput, true);
+  assert.equal(graph.nodes[2].awaitingInput, false);
+  const loops = graph.edges.filter((e) => e.resume);
+  assert.equal(loops.length, 1);
+  assert.deepEqual([loops[0].from, loops[0].to, loops[0].kind], [3, 0, "event"]);
+  assert.deepEqual(
+    loops[0].evidence.slice(0, 2).map((e) => e.line),
+    [7, 5],
+  );
+  for (const invalid of [{ from: "ok" }, { refs: ["F1:7", "F1:7"] }, { title: "自动重试" }, { resume: false }]) {
+    const result = parseChat({ ...waiting, edges: [...waiting.edges, { ...later, ...invalid }] });
+    assert.equal(result.layer.links.length, 3);
+  }
+  const unrelated = {
+    ...waiting,
+    nodes: [...waiting.nodes, node("app", "应用下单", 2, "entry"), node("ship", "确认数量", 6)],
+    edges: [...waiting.edges, edge("app", "ship", 2), edge("ship", "ok", 10), { ...later, to: "app" }],
+  };
+  assert.equal(
+    parseChat(unrelated).layer.links.some((e) => e.resume),
+    false,
+  );
+  assert.throws(
+    () => parseChat({ ...waiting, edges: [...waiting.edges.filter((e) => e.to !== "wait"), later] }),
+    /entry/,
+  );
+});
+
+test("recover one legacy reply path only with a matching saved field, session, original revision and unique input", () => {
+  const answer = parseChat(waiting);
+  assert.equal(chatAtlas(answer).edges.length, 3);
+  assert.equal(chatAtlas(answer, snapshot).edges.length, 4);
+  assert.equal(answer.layer.links.length, 3);
+  assert.equal(chatAtlas(answer, { ...snapshot, id: 8 }).edges.length, 3);
+  for (const [old, value] of [
+    ["save_session(session_id", "save_session(other_id"],
+    ["Draft(message=message)", "Draft(message=other)"],
+    ["state.pending_order =", "state.pending_other ="],
+    ["draft.message + reply", "reply"],
+    ["save_session(", "# save_session("],
+  ]) {
+    const edited = { ...snapshot, files: { "checkout.py": snapshot.files["checkout.py"].replace(old, value) } };
+    assert.equal(chatAtlas(answer, edited).edges.length, 3, old);
+  }
+  const ambiguous = parseChat({
+    ...waiting,
+    nodes: [...waiting.nodes, { ...waiting.nodes[0], id: "second", title: "继续另一笔订单" }],
+    edges: [...waiting.edges, edge("second", "check", 2)],
+  });
+  assert.equal(
+    chatAtlas(ambiguous, snapshot).edges.some((e) => e.resume),
+    false,
+  );
 });
 
 test("a short cross-file guard before a delegated operation is presented with its verified call site", () => {
@@ -812,6 +916,84 @@ test("Codex canvas binds an AI child to its evidence, follows a save, and restor
   await wait(100);
   assert.equal(canvas.view.changes.items.length, 1);
   assert.equal(requests.length, count);
+});
+
+test("a project migrates only its bound legacy map and never inherits another model's consent or resurrects cleared work", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "flowcarto-project-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const make = (c) => new CanvasCache(c.repeat(64), () => {}, dir);
+  const original = make("a");
+  const overviewAnswer = parse(overview);
+  original.write({
+    baseline: revision,
+    last: { id: revision.id, hash: sourceHash(revision.files) },
+    report: {
+      scope: { group: "all" },
+      coverage: { complete: false, analysis: {} },
+      business: { version: 1, tasks: { overview: overviewAnswer }, gaps: {} },
+    },
+    notes: [],
+    depth: 2,
+    follow: true,
+  });
+  await original.flush();
+  const project = make("b");
+  assert.equal(await project.forService("c".repeat(64)), undefined);
+  const alternate = await make("d").forService("c".repeat(64), ["a".repeat(64)]);
+  assert.equal(alternate.map.serviceKey, "a".repeat(64));
+  assert.equal(alternate.map.follow, false);
+  assert.equal(alternate.map.depth, 2);
+  assert.equal((await make("d").forService("a".repeat(64))).map.follow, false);
+  const manual = await make("e").forService("a".repeat(64), [], true);
+  assert.equal(manual.map.follow, false);
+  const migrated = await project.forService("a".repeat(64));
+  assert.equal(migrated.map.follow, true);
+  const switched = await make("b").forService("c".repeat(64));
+  assert.equal(switched.map.follow, false);
+  assert.equal(switched.map.depth, 2);
+  assert.equal(switched.map.report.business.tasks.overview.overview.name, overview.name);
+  await project.clear();
+  assert.equal(await make("b").forService("a".repeat(64)), undefined);
+});
+
+test("switching a Codex model mid-run keeps the verified overview and sends only the missing child to the new model", async (t) => {
+  const gate = Promise.withResolvers();
+  const first = await provider(t, [overview, gate.promise]);
+  const second = await provider(t, [rules]);
+  let current = first.profile;
+  const canvas = new CanvasBusiness(
+    () => {},
+    () => current,
+    5,
+  );
+  t.after(() => {
+    gate.resolve(rules);
+    canvas.pause();
+  });
+  canvas.update(ready(0, revision.files));
+  canvas.enable("all");
+  await until(() => first.requests.length === 2);
+  assert.equal(canvas.view.verified, 1);
+  assert.equal(canvas.view.tasks, 2);
+  canvas.modelChanged();
+  current = second.profile;
+  gate.resolve({ leaf: "旧模型的迟到回复" });
+  await wait(40);
+  assert.equal(second.requests.length, 0);
+  assert.equal(canvas.view.enabled, false);
+  assert.equal(canvas.view.depth, 7);
+  assert.equal(canvas.view.verified, 1);
+  assert.equal(canvas.view.atlas.overview.name, overview.name);
+  canvas.enable();
+  await until(() => !canvas.view.busy && canvas.view.atlas.layers["project/1"]);
+  assert.equal(second.requests.length, 1);
+  assert.equal(JSON.parse(second.requests[0].messages.at(-1).content.split("\n")[0]).goal, "核对库存");
+  assert.equal(canvas.view.verified, 2);
+  assert.equal(canvas.view.tasks, 2);
+  canvas.modelChanged();
+  canvas.enable();
+  await wait(45);
+  assert.equal(second.requests.length, 1);
 });
 
 test("Codex canvas cancellation keeps verified steps and never submits a stale child as current", async (t) => {

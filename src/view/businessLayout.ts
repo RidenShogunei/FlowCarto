@@ -1,6 +1,7 @@
 import { edgeTextWidth, type LayoutReason } from "../layoutDiagnostics";
 import type { LogicLayer } from "../projectLogic";
 import type { LogicLayout } from "./logicLayout";
+import { resumeLanes } from "./wireRoute";
 
 type Slot = { id: number; rank: number; v: number; prev: Slot[]; next: Slot[] };
 type Point = { x: number; y: number };
@@ -13,6 +14,8 @@ export function businessLayout(
   height: number,
   onFallback?: (reason: LayoutReason) => void,
 ): LogicLayout | undefined {
+  if (layer.edges.some((e) => e.resume))
+    return resumeLanes(layer, (body) => businessLayout(body, space, height, onFallback));
   const fallback = (reason: LayoutReason) => {
     onFallback?.(reason);
     return undefined;

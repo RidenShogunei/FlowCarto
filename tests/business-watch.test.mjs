@@ -616,8 +616,12 @@ test("an out-of-date answer cannot land on another revision and unrelated saves 
   m.latestChanged(a);
   await until(() => answers.length === 1);
   m.latestChanged(b);
-  await until(() => answers.length === 2);
+  await wait(45);
+  assert.equal(requests.length, 1);
+  assert.equal(state(m, b).progress.superseded, 1);
+  assert.equal(state(m, b).progress.queued, 1);
   answers[0]();
+  await until(() => answers.length === 2);
   const c = rev(4, 6, { "tests/test_order.py": "def test_buy(): return 0" });
   m.latestChanged(c);
   await wait(55);
@@ -627,6 +631,86 @@ test("an out-of-date answer cannot land on another revision and unrelated saves 
   await until(() => state(m, c).status === "done");
   assert.match(state(m, c).items[0].explanation.what, /n < 6/);
   assert.equal(state(m, c).revision, 4);
+});
+
+test("a hot file coalesces behind earlier queued work, including when the whole active batch is stale", async (t) => {
+  const { profile, requests, answers } = await server(t, "hold");
+  const m = start(t, profile, 5);
+  m.follow(true, 0, "business");
+  m.latestChanged(rev(2));
+  await until(() => answers.length === 1);
+  const extra = {};
+  let current;
+  for (let i = 0; i < 9; i++) {
+    extra["fees" + i + ".py"] = "def price(): return " + i;
+    current = rev(i + 3, i + 3, extra);
+    m.latestChanged(current);
+  }
+  await wait(35);
+  assert.equal(requests.length, 1);
+  assert.equal(state(m, current).progress.queued, 10);
+  answers[0]();
+  await until(() => answers.length === 2);
+  const rows = (i) => JSON.parse(requests[i].messages.at(-1).content);
+  assert.deepEqual(
+    rows(1).map((q) => q.file),
+    Array.from({ length: 6 }, (_, i) => "fees" + i + ".py"),
+  );
+  assert.equal(state(m, current).progress.active.length, 6);
+  assert.equal(state(m, current).progress.queued, 4);
+  assert.ok(state(m, current).progress.lastBatch);
+  answers[1]();
+  await until(() => answers.length === 3);
+  assert.equal(rows(2).length, 4);
+  assert.match(
+    rows(2)
+      .find((q) => q.file === file)
+      .after.join(" "),
+    /n < 11/,
+  );
+  answers[2]();
+  await until(() => state(m, current).status === "done");
+  assert.equal(state(m, current).progress.done, 10);
+  assert.equal(state(m, current).progress.queued, 0);
+  assert.match(state(m, current).items.find((i) => i.file === file).explanation.what, /n < 11/);
+});
+
+test("a wholly stale request cannot hold the queue until the provider deadline", async (t) => {
+  const { profile, answers, requests } = await server(t, "hold");
+  const m = start(t, profile, 5);
+  m.follow(true, 0, "business");
+  m.latestChanged(rev(2));
+  await until(() => answers.length === 1);
+  for (let i = 3; i <= 9; i++) m.latestChanged(rev(i, i));
+  const last = rev(10, 10);
+  m.latestChanged(last);
+  assert.equal(state(m, last).progress.queued, 1);
+  await until(() => answers.length === 2);
+  assert.match(requests[1].messages.at(-1).content, /n < 10/);
+  answers[1]();
+  await until(() => state(m, last).status === "done");
+  answers[0]();
+  await wait(40);
+  assert.equal(requests.length, 2);
+  assert.match(state(m, last).items[0].explanation.what, /n < 10/);
+});
+
+test("undo removes queued work and a manual round boundary discards any late reply", async (t) => {
+  const { profile, requests, answers } = await server(t, "hold");
+  const m = start(t, profile, 5);
+  m.follow(true, 0, "business");
+  m.latestChanged(rev(2));
+  await until(() => answers.length === 1);
+  m.latestChanged(rev(3, 2, { [other]: files[other].replace("ship(7)", "ship(4)") }));
+  const latest = rev(4);
+  m.latestChanged(latest);
+  assert.equal(state(m, latest).progress.queued, 0);
+  m.startChangeRound(latest);
+  answers[0]();
+  await wait(45);
+  assert.equal(requests.length, 1);
+  assert.equal(state(m, latest).round.items.length, 0);
+  assert.equal(state(m, latest).items[0].explanation, undefined);
 });
 
 test("provider failures retain local changes, disabling review makes no further requests", async (t) => {

@@ -30,7 +30,7 @@ import { LiveSources } from "./liveSources";
 function displayEdges(layer: LogicLayer) {
   const groups = new Map<string, LogicWire[]>();
   for (const edge of layer.edges) {
-    const key = JSON.stringify([edge.from, edge.to]);
+    const key = JSON.stringify([edge.from, edge.to, edge.resume]);
     const group = groups.get(key);
     if (group) group.push(edge);
     else groups.set(key, [edge]);

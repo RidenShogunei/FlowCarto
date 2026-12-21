@@ -40,7 +40,7 @@ function answer(body) {
 }
 
 test(
-  "installed canvas isolates API profiles, probes without source and rebuilds only on explicit activation",
+  "installed canvas shares the project map across providers, keeps consent separate and never rebuilds on a model-only switch",
   { timeout: 180_000 },
   async (t) => {
     const home = await mkdtemp(join(tmpdir(), "flowcarto-model-"));
@@ -145,7 +145,8 @@ test(
     assert.equal((await request("/settings", "POST", {}, { Authorization: "Bearer invalid" })).status, 403);
     assert.equal((await request("/settings", "POST", {}, { "Content-Type": "text/plain" })).status, 415);
     assert.equal((await apply("save", { address: "http://example.invalid" })).ok, false);
-    assert.equal((await apply("save", { key: secret })).ok, true);
+    const accepted = await apply("save", { key: secret });
+    assert.equal(accepted.ok, true, accepted.message || accepted.error);
     assert.equal(calls.length, 0);
     assert.equal((await current()).hasKey, true);
     const dir = join(home, ".flowcarto", "codex");
@@ -161,14 +162,19 @@ test(
     assert.equal(ready.business.atlas.overview.name, "sample-one");
     assert.ok(calls.some((c) => c.source && c.auth));
     const before = calls.length;
-    assert.ok((await apply("save", { model: "sample-two" })).ok);
+    const switched = await apply("save", { model: "sample-two" });
+    assert.ok(switched.ok, switched.message);
     const changed = await until((s) => s.business?.previousModel);
     assert.equal(changed.business.enabled, false);
     assert.equal(changed.business.atlas.overview.name, "sample-one");
     assert.equal(calls.length, before);
     await request("/business/enable", "POST");
-    await until((s) => s.business?.atlas?.overview.name === "sample-two" && !s.business.busy);
-    assert.ok(calls.slice(before).some((c) => c.source && c.auth && c.model === "sample-two"));
+    const reused = await until((s) => s.business?.enabled && !s.business.previousModel && !s.business.busy);
+    assert.equal(reused.business.atlas.overview.name, "sample-one");
+    assert.equal(reused.business.verified, ready.business.verified);
+    assert.equal(reused.business.tasks, ready.business.tasks);
+    assert.equal(reused.business.rounds, 0);
+    assert.equal(calls.length, before);
     await stop();
     assert.equal((await launch(other)).business.atlas, undefined);
     assert.equal((await current()).backend, "cli");
@@ -176,7 +182,7 @@ test(
     const afterBuild = calls.length;
     const restored = await launch(project);
     assert.ok(restored.business.restored);
-    assert.equal(restored.business.atlas.overview.name, "sample-two");
+    assert.equal(restored.business.atlas.overview.name, "sample-one");
     assert.equal(restored.business.rounds, 0);
     assert.equal(calls.length, afterBuild);
     const saved = await current();
@@ -186,7 +192,8 @@ test(
       assert.ok((await apply("test")).ok);
       assert.equal(calls.at(-1).auth, true);
     }
-    assert.ok((await apply("save", { removeKey: true })).ok);
+    const removed = await apply("save", { removeKey: true });
+    assert.ok(removed.ok, removed.message);
     assert.equal((await current()).hasKey, false);
     const beforeSwitch = calls.length;
     await request("/business/enable", "POST");
@@ -232,20 +239,18 @@ test(
     assert.ok(undo.business.restored && !undo.business.enabled);
     assert.equal(undo.business.changes.items.length, 0);
     assert.equal(calls.length, count + 1);
-    await request("/business/clear", "POST");
-    await until((s) => !s.business.atlas);
-    await stop();
-    assert.equal((await launch(project)).business.atlas, undefined);
-    await stop();
     const maps = join(dir, "maps");
     const remaining = await readdir(maps);
     assert.equal(remaining.length, 1);
     const data = await readFile(join(maps, remaining[0]));
     assert.ok(!data.includes(secret));
-    await writeFile(join(maps, remaining[0]), "bad cache");
-    await launch(project);
-    await apply("save", { model: "sample-two", removeKey: true });
+    await request("/business/clear", "POST");
+    await until((s) => !s.business.atlas);
     await stop();
+    assert.equal((await launch(project)).business.atlas, undefined);
+    await stop();
+    assert.deepEqual(await readdir(maps), []);
+    await writeFile(join(maps, remaining[0]), "bad cache");
     const corrupt = await launch(project);
     assert.ok(corrupt.business.cacheError && !corrupt.business.atlas);
     assert.equal(calls.length, count + 1);

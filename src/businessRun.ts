@@ -188,8 +188,14 @@ export class BusinessRun {
       for (const task of pending) {
         const packet = this.prepare(task),
           item = saved.tasks[task.id];
-        if (this.fingerprint(packet, task) !== item.fingerprint || !this.valid(item, packet))
-          throw Error("业务图证据已变化。");
+        // Reconstruct the exact older evidence selection and prompt only
+        // when a paused overview predates cross-turn analysis.
+        if (this.fingerprint(packet, task) !== item.fingerprint || !this.valid(item, packet)) {
+          if (task.focus) throw Error("业务图证据已变化。");
+          const legacy = this.legacyOverview();
+          if (legacy.fingerprint !== item.fingerprint || !this.valid(item, legacy.packet))
+            throw Error("业务图证据已变化。");
+        }
         this.state.tasks[task.id] = this.reuse(item);
       }
     }
@@ -235,6 +241,10 @@ export class BusinessRun {
   private fingerprint(p: Packet, t: Task) {
     return digest(JSON.stringify(messagesFor(p, t.focus)));
   }
+  private legacyOverview() {
+    const packet = this.evidence.packet([], [], undefined, true);
+    return { packet, fingerprint: digest(JSON.stringify(messagesFor(packet, undefined, undefined, false, true))) };
+  }
   private valid(item: Checked, p: Packet) {
     const points = new Set([...p.lines.values()].map(location));
     const valid = (r: SourceRef) => points.has(location(r)) && r.endLine === r.line;
@@ -271,11 +281,15 @@ export class BusinessRun {
       for (const task of this.queue().waiting) {
         if (checked.has(task.id)) continue;
         checked.add(task.id);
-        const packet = this.prepare(task);
+        let packet = this.prepare(task);
         if (!packet.lines.size) continue;
-        const fingerprint = this.fingerprint(packet, task);
+        let fingerprint = this.fingerprint(packet, task);
         const stable = task.focus ? branchKey(packet, task.focus) : undefined;
-        const cached = this.previous.get(fingerprint) ?? (stable ? this.previous.get(stable) : undefined);
+        let cached = this.previous.get(fingerprint) ?? (stable ? this.previous.get(stable) : undefined);
+        if (!cached && !task.focus) {
+          ({ packet, fingerprint } = this.legacyOverview());
+          cached = this.previous.get(fingerprint);
+        }
         if (!cached || !this.valid(cached, packet)) continue;
         this.state.tasks[task.id] = { ...this.reuse(cached), fingerprint, stable };
         delete this.state.gaps[task.id];
