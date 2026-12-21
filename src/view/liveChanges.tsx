@@ -284,6 +284,7 @@ function FactLine({ topic, recent }: { topic: Topic; recent: boolean }) {
 }
 
 type ListProps = {
+  see: (item: BusinessChange) => void;
   live: BusinessChanges;
   topics: Topic[];
   current?: Topic;
@@ -296,6 +297,7 @@ type ListProps = {
   full: BusinessChanges;
 };
 export function ChangeList({
+  see,
   live,
   topics,
   current,
@@ -430,7 +432,10 @@ export function ChangeList({
                 {item.kind !== "unavailable" && (
                   <button
                     title={"打开 " + item.file + " 的差异"}
-                    onClick={() => difference(live, item, send, recent)}
+                    onClick={() => {
+                      see(item);
+                      difference(live, item, send, recent);
+                    }}
                   >
                     源码差异 ↗
                   </button>

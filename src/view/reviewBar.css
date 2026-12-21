@@ -1,0 +1,295 @@
+.rb {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--muted);
+  container-type: inline-size;
+}
+.rb-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px 8px;
+  padding: 6px 10px;
+  border: 1px solid var(--rule);
+  border-radius: 7px;
+  background: var(--surface);
+}
+.rb-head strong {
+  font-weight: 600;
+  font-size: 13px;
+  color: var(--ink);
+}
+.rb-counts {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  font-variant-numeric: tabular-nums;
+}
+.rb-counts span[data-state="new"],
+.rb-counts span[data-state="again"] {
+  color: var(--changed-wire);
+}
+.rb-counts span[data-state="todo"] {
+  color: var(--caution);
+}
+.rb-counts span[data-state="confirmed"] {
+  color: var(--muted);
+}
+.rb-filter {
+  font: inherit;
+  font-size: 12px;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: 5px;
+  padding: 4px 8px;
+  max-width: 100%;
+  cursor: pointer;
+}
+.rb-filter:hover,
+.rb-filter:focus-visible {
+  border-color: var(--accent);
+  outline: none;
+}
+.rb-nav {
+  flex-wrap: wrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+}
+.rb-head button,
+.rb-detail button,
+.rb-detail summary {
+  border: 1px solid var(--rule);
+  background: var(--surface);
+  color: var(--text);
+  padding: 4px 8px;
+  font: inherit;
+  font-size: 12px;
+  border-radius: 5px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.rb-head button:hover,
+.rb-detail button:hover,
+.rb-detail summary:hover {
+  border-color: var(--accent);
+  color: var(--accent-hi);
+}
+.rb-head button:disabled {
+  opacity: 0.45;
+  cursor: default;
+  border-color: var(--rule);
+  color: var(--muted);
+}
+.rb-head button[data-accent="true"] {
+  color: var(--changed-wire);
+  background: var(--changed-well);
+  border-color: color-mix(in srgb, var(--changed-wire) 32%, var(--rule));
+}
+.rb-head button[data-warn="true"] {
+  color: var(--caution);
+  background: var(--caution-well);
+}
+.rb-pick {
+  min-width: 0;
+  flex: none;
+  max-width: 100%;
+}
+.rb-pick select {
+  width: 100%;
+  font: inherit;
+  font-size: 12px;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: 5px;
+  padding: 4px 8px;
+  cursor: pointer;
+}
+.rb-pick select:focus-visible {
+  outline: var(--focus);
+  outline-offset: 1px;
+}
+.rb-pick option[data-state="new"],
+.rb-pick option[data-state="again"] {
+  font-weight: 600;
+}
+.rb-detail {
+  padding: 10px 12px;
+  border: 1px solid var(--rule);
+  border-radius: 7px;
+  background: var(--surface);
+  display: grid;
+  gap: 8px;
+  max-height: 200px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.rb-diff {
+  font: 12px/1.5 var(--mono);
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.rb-diff span {
+  display: block;
+  color: var(--changed-wire);
+}
+.rb-diff .rb-old {
+  color: var(--removed);
+}
+.rb .rb-counts [data-state="again"],
+.rb .rb-badge[data-state="again"] {
+  color: #ffaf63;
+}
+.rb .rb-badge[data-state="seen"],
+.rb .rb-counts [data-state="seen"] {
+  color: #91b3d9;
+}
+.rb-detail .rb-diff {
+  margin: 0;
+  padding: 3px 6px;
+}
+.rb-detail .rb-diff span {
+  width: auto;
+  overflow-wrap: anywhere;
+}
+.rb-detail .rb-body {
+  min-width: 0;
+  overflow: auto;
+}
+.rb .rb-detail {
+  grid-template-rows: auto minmax(58px, 1fr) auto;
+  max-height: clamp(180px, 28vh, 265px);
+}
+.rb .rb-actions {
+  background: var(--surface);
+  padding: 3px 0;
+}
+.rb .rb-head button:disabled {
+  opacity: 0.58;
+}
+
+.rb-detail-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 10px;
+}
+.rb-detail-head strong {
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.rb-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 11px;
+  border: 1px solid var(--rule);
+}
+.rb-badge[data-state="new"],
+.rb-badge[data-state="again"] {
+  color: var(--changed-wire);
+  background: var(--changed-well);
+  border-color: color-mix(in srgb, var(--changed-wire) 28%, var(--rule));
+}
+.rb-badge[data-state="seen"] {
+  color: var(--muted);
+}
+.rb-badge[data-state="confirmed"] {
+  color: var(--muted);
+  opacity: 0.85;
+}
+.rb-badge[data-state="todo"] {
+  color: var(--caution);
+  background: var(--caution-well);
+  border-color: color-mix(in srgb, var(--caution) 28%, var(--rule));
+}
+.rb-body p {
+  margin: 0;
+  color: var(--text);
+}
+.rb-body p.rb-risk {
+  color: var(--muted);
+  font-size: 11px;
+}
+.rb-loc {
+  border: 0;
+  padding: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  cursor: pointer;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.rb-loc:hover {
+  text-decoration: underline;
+}
+.rb-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.rb-actions .rb-primary {
+  color: var(--changed-wire);
+  background: var(--changed-well);
+  border-color: color-mix(in srgb, var(--changed-wire) 32%, var(--rule));
+}
+.rb-actions button[data-warn="true"] {
+  color: var(--caution);
+  background: var(--caution-well);
+  border-color: color-mix(in srgb, var(--caution) 28%, var(--rule));
+}
+.rb-fallback {
+  width: 100%;
+  min-height: 120px;
+  padding: 10px 12px;
+  border: 1px solid var(--rule);
+  border-radius: 7px;
+  background: var(--surface);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text);
+  resize: vertical;
+}
+.rb-copy-hint {
+  font-size: 11px;
+  color: var(--changed-wire);
+}
+.rb-empty {
+  padding: 6px 10px;
+  border: 1px dashed var(--rule);
+  border-radius: 7px;
+  text-align: center;
+  font-size: 12px;
+}
+@container (max-width: 520px) {
+  .rb-nav {
+    margin-left: 0;
+    width: 100%;
+    justify-content: flex-end;
+  }
+  .rb-head strong {
+    width: 100%;
+  }
+  .rb .rb-detail {
+    max-height: 245px;
+    padding: 7px;
+    gap: 4px;
+  }
+}

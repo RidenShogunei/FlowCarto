@@ -6,7 +6,7 @@ import { owner } from "./programSlices";
 import type { Revision } from "./session";
 
 type Index = StructureDelta["before"];
-export type Impact = { mode: "local" | "overview" | "wait"; reason: string; patchable?: boolean };
+export type Impact = { mode: "local" | "overview" | "wait"; reason: string; review?: string; patchable?: boolean };
 const local = (reason: string): Impact => ({ mode: "local", reason });
 const overview = (reason: string): Impact => ({ mode: "overview", reason });
 const wait = (reason: string): Impact => ({ mode: "wait", reason });

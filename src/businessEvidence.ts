@@ -1,6 +1,7 @@
 import { credentialLiteral, restrictedLine } from "./restrictedLine";
 export { restrictedLine } from "./restrictedLine";
-import { classifyProject } from "./projectClassification";
+import { classifyProject, evaluationPath, serviceFolders } from "./projectClassification";
+import { dependencyProofs, directCall } from "./dependencyProofs";
 import { createHash } from "node:crypto";
 import { collectStructures, owner } from "./programSlices";
 import type { Revision } from "./session";
@@ -9,6 +10,14 @@ import type { SourceRef } from "./model";
 type Point = { file: string; line: number };
 type Pick = Point & { score: number; text: string };
 export type Packet = {
+  unsampled?: string[];
+  dependencies?: import("./capabilityDiscovery").Dependency[];
+  discovery?: {
+    files: { id: string; purpose?: string }[];
+    calls: [string, string][];
+    writes: string[];
+    guidance?: string;
+  };
   text: string;
   lines: Map<string, SourceRef>;
   entries: { id: string; label: string; file: string; line: number }[];
@@ -35,6 +44,7 @@ export const anchorKey = (refs: Point[]) =>
  * packet that supplied them. Text searches can select context, never create edges. */
 export class BusinessEvidence {
   readonly files: string[];
+  private serviceFolders: Set<string>;
   private ids = new Map<string, string>();
   private content = new Map<string, string[]>();
   private facts: ReturnType<typeof collectStructures>;
@@ -45,6 +55,7 @@ export class BusinessEvidence {
     private revision: Revision,
     files: readonly string[],
     private interactive = false,
+    private guidance = "",
   ) {
     const candidates = files
       .filter((f) => sourceFile.test(f) || docFile.test(f) || /(^|\/)(?:package\.json|pyproject\.toml)$/i.test(f))
@@ -52,10 +63,11 @@ export class BusinessEvidence {
     // Test fixtures can declare real-looking routes. Do not assign them to
     // production responsibilities just because they are detected as entries.
     const groups = interactive ? classifyProject(revision) : undefined;
+    this.serviceFolders = serviceFolders(revision, candidates);
     const primary = groups
       ? candidates.filter((f) => {
           const group = groups.get(f)?.group;
-          return group !== "example" && group !== "test";
+          return group !== "test" && group !== "example";
         })
       : candidates;
     this.files = primary.some((f) => sourceFile.test(f) && groups?.get(f)?.group === "product")
@@ -110,7 +122,7 @@ export class BusinessEvidence {
     focus: SourceRef[] = [],
     ancestors: SourceRef[] = [],
     compact?: Packet,
-    legacy: boolean | "2.9.0" = false,
+    legacy: boolean | "2.9.0" | "2.9.1" = false,
   ): Packet {
     const local = focus.length > 0;
     const decisions: { call: string; definition: string }[] = [];
@@ -198,7 +210,7 @@ export class BusinessEvidence {
           key = location(p);
         if (
           !raw ||
-          (legacy ? restrictedLine(raw) : credentialLiteral(raw)) ||
+          (legacy && legacy !== "2.9.1" ? restrictedLine(raw) : credentialLiteral(raw)) ||
           raw.length > 1500 ||
           /^(?:[)}\];,]+|\/\/# sourceMappingURL.*)$/.test(raw)
         )
@@ -269,6 +281,25 @@ export class BusinessEvidence {
           p.score += local ? 15 : 7;
       }
     }
+    if (!local && !legacy) {
+      // Reserve a useful sample per file even for shared libraries with no CLI or HTTP root.
+      const first = new Set(
+        byFile.flatMap((group) =>
+          group
+            .filter((p) => !/^\s*(?:import\b|from\b|#|\/\/)/.test(p.text))
+            .slice(0, 2)
+            .map(location),
+        ),
+      );
+      for (const p of ranked) {
+        if (first.has(location(p))) p.score += 98;
+        if (
+          this.serviceFolders.has(p.file.slice(0, p.file.lastIndexOf("/") + 1)) &&
+          /(?:\/api\/|\.\w+\.\w+\(|route\(|def |\.listen\()/.test(p.text)
+        )
+          p.score += 32;
+      }
+    }
     ranked.sort((a, b) => b.score - a.score || a.line - b.line || a.file.localeCompare(b.file));
     const chosen = new Map<string, Pick[]>(),
       refs = new Map<string, SourceRef>();
@@ -302,7 +333,35 @@ export class BusinessEvidence {
         label: e.title.slice(0, 100),
       }));
     const visible = decisions.filter((d) => refs.has(d.call) && refs.has(d.definition));
+    const discovery: Packet["discovery"] =
+      local || legacy
+        ? undefined
+        : {
+            files: [...chosen.keys()]
+              .filter((f) => sourceFile.test(f))
+              .map((file) => ({
+                id: this.ids.get(file)!,
+                purpose: evaluationPath(file) ? "评测候选" : undefined,
+              })),
+            calls: [],
+            writes: this.facts.ports
+              .map((p) => this.id(p.source))
+              .filter((id) => refs.has(id))
+              .slice(0, 60),
+            guidance: this.guidance.trim() || undefined,
+          };
+    if (discovery)
+      for (const link of this.facts.links) {
+        if (!link.target || !directCall(link) || link.source.file === link.target.file) continue;
+        const from = this.id(link.source),
+          to = this.id(link.target);
+        if (refs.has(from) && refs.has(to)) discovery.calls.push([from, to]);
+        if (discovery.calls.length === 100) break;
+      }
     return {
+      unsampled: discovery ? this.files.filter((f) => sourceFile.test(f) && !chosen.has(f)) : undefined,
+      dependencies: discovery ? dependencyProofs(this.facts.links) : undefined,
+      discovery,
       interactive: this.interactive,
       text: rows.join("\n"),
       lines: refs,

@@ -1,18 +1,18 @@
 # FlowCarto · 业务逻辑地图
 
-**开源内测版 · 主分支 2.9.1**　[下载已发布的 2.6.1 内测包](https://github.com/RidenShogunei/FlowCarto/releases/tag/v2.6.1-beta.1) · [反馈问题](https://github.com/RidenShogunei/FlowCarto/issues/new/choose) · [使用指南](docs/guide.md) · [MIT](LICENSE)
+**开源内测版 · 源码预览 3.0.1**　[下载已发布的 2.6.1 内测包](https://github.com/RidenShogunei/FlowCarto/releases/tag/v2.6.1-beta.1) · [反馈问题](https://github.com/RidenShogunei/FlowCarto/issues/new/choose) · [使用指南](docs/guide.md) · [MIT](LICENSE)
 
 ![FlowCarto · 这次改动，影响哪条业务规则？](media/cover.jpg)
 
 **包邮门槛从 99 元调到 129 元，购物车提示和结算运费会一起变吗？**
 
-FlowCarto 把项目的业务流程画在编辑器里。选中「计算运费」，展开判断条件，点行号核对源码。你或编程助手保存改动后，可以在原图上看修改前后的差异，再沿调用关系找到需要复测的入口。
+FlowCarto 用一张可编辑的架构图展示项目能力和协作关系。选中「计算运费」，展开判断条件，点行号核对源码。你或编程助手保存改动后，可以在原图上看修改前后的差异，再沿调用关系找到需要复测的入口。
 
 支持 Python、JavaScript 和 TypeScript。本次内测以 Windows 下的 VS Code 为主，也提供 Cursor 安装方式和独立的 Codex 本地插件。
 
 ## 安装
 
-主分支 2.9.1 在 Codex、VS Code 和 Cursor 上共用业务路径总览。可按入口下钻，跨建图保留改动，手动开始新一轮。连续保存按差异排队，重复改动合并到最新内容。用户补充信息后能继续同一任务的流程，可在总图上查看回线和依据。按下方构建说明运行 `npm run package:beta`，可得到 `business-logic-workbench-2.9.1.vsix` 和 `flowcarto-codex-2.9.1.zip`。下表提供已发布的内测包。
+3.0.1 在 Codex、VS Code 和 Cursor 上共用架构画布。下钻检查改动后，返回总图可看每个模块还有多少处未读。点「下一处未读」逐条核对，再次修改的地方会重新亮起。选中业务路径可在原图追踪模块间协作，点击模块可以下钻。架构定义保存在本机，支持导入和导出。运行 `npm run package:beta` 构建 `business-logic-workbench-3.0.1.vsix` 和 `dist/flowcarto-codex-3.0.1.zip`。下表是已发布的旧版内测包。
 
 | 使用环境 | 下载 | 安装方式 |
 | --- | --- | --- |
@@ -25,7 +25,7 @@ FlowCarto 把项目的业务流程画在编辑器里。选中「计算运费」�
 
 ## 快速体验
 
-1. 下载并解压[本版源码](https://github.com/RidenShogunei/FlowCarto/archive/refs/tags/v2.6.1-beta.1.zip)，用编辑器打开 [examples/checkout](examples/checkout/demo.js) 文件夹。在活动栏选择 FlowCarto，打开工作台，点「先看本地模块」。这一步无需模型或 API Key。
+1. 在源码目录中用编辑器打开 [examples/checkout](examples/checkout/demo.js) 文件夹。在活动栏选择 FlowCarto，打开工作台，点「先看本地模块」。这一步无需模型或 API Key。
 2. 点「展开模块」查看文件调用，找出购物车和结算分别调用了哪个函数。点「查看依据」核对调用位置。箭头指向被调用方，位置不代表执行顺序。
 3. 在 `shipping.js` 中把 99 改为 129 并保存。展开「查看实时源码和调用」，检查标为修改的文件。在示例目录运行 `node demo.js`，比较 109 元订单的提示和运费。
 
@@ -37,7 +37,7 @@ FlowCarto 把项目的业务流程画在编辑器里。选中「计算运费」�
 
 ## 在业务图上审查改动
 
-要看这条规则如何影响流程，先在修改前生成业务图。用「配置模型或 CLI」选择 OpenAI 兼容 API、Codex CLI、Claude Code、GitHub Copilot CLI 或 OpenCode。测试连接并保存，确认范围后点击「开始分析」。等全局业务图生成后再修改门槛。需要后续自动更新时勾选「智能更新业务图」，需要模型解读局部变化时另行勾选「AI 解读改动并更新原图」。
+要看这条规则如何影响流程，先在修改前生成业务图。用「配置模型或 CLI」选择 OpenAI 兼容 API、Codex CLI、Claude Code、GitHub Copilot CLI 或 OpenCode。测试连接并保存，确认范围后点击「开始分析」。可在「架构偏好」里描述模块边界。等架构图生成后再修改门槛。需要后续自动更新时勾选「智能更新业务图」，需要模型解读局部变化时另行勾选「AI 解读改动并更新原图」。
 
 试着在已有计价函数内增加大额采购审批。保存后，模型可以把新增的审批条件和处理步骤挂到原业务上。点击新卡片查看步骤，选择「接入与影响」核对原路径、可能受影响的扣款环节和源码。撤销修改后，相应分支也会撤下。
 
@@ -51,7 +51,7 @@ FlowCarto 把项目的业务流程画在编辑器里。选中「计算运费」�
 ## 内测范围
 
 - 业务图由模型提炼。静态调用可提示检查方向，动态分派和运行时注册可能遗漏。标为「可能影响」时，请核对源码和测试。
-- 入口多或调用复杂时，部分任务可能缺少证据而暂停。请查看缺口，必要时缩小分析范围。局部保存通常只检查改动，新增入口、尚未明确的共享逻辑变化或大规模重构可能触发总图复核。
+- 入口多或调用复杂时，部分任务可能缺少证据而暂停。请查看缺口，必要时缩小分析范围。新架构图在保存时核对局部差异。新增入口、共享逻辑变化或大规模重构时，请根据提示决定是否重新建图。
 - 本轮按净差异累计，撤销后相应改动会消失。重新完成全局分析会更新对照基线，需要长期保留时请先导出。
 - 监听的是项目文件变化。多个工具同时编辑时，无法仅凭一次保存认定是谁改了代码。
 

@@ -1,3 +1,5 @@
+import { useReview } from "./useReview";
+import { useDesign } from "./designBridge";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ArchitectureView } from "../architecture";
 import { architecturePaths } from "../architecturePaths";
@@ -29,6 +31,7 @@ import { moduleAtlas, withAddition } from "./growthGraph";
 import { GrowthBar, GrowthPanel } from "./growthPanel";
 import { LiveSources } from "./liveSources";
 function displayEdges(layer: LogicLayer) {
+  if (layer.architecture) return layer.edges;
   const groups = new Map<string, LogicWire[]>();
   for (const edge of layer.edges) {
     const key = JSON.stringify([edge.from, edge.to, edge.resume]);
@@ -100,6 +103,7 @@ function Overview({ brief, revision, send }: { brief: ProjectOverview; revision:
 export function ProjectLogic({ data, model, live, send, configure }: Props) {
   const logic = data.reading?.logic;
   const reportAtlas = logic?.atlas?.origin === "report" ? logic.atlas : undefined;
+  const { design, control } = useDesign(reportAtlas?.layers.project);
   const [browseModules, setBrowseModules] = useState(false);
   const localOnly = live && !!model?.localModules?.length && (!reportAtlas || browseModules);
   const full =
@@ -178,6 +182,7 @@ export function ProjectLogic({ data, model, live, send, configure }: Props) {
   const entry = routes.find((item) => item.id === route);
   const fresh = atlas?.revision === data.revision;
   const tracking = filter === "all" ? full : (full?.round ?? full);
+  const review = useReview(tracking?.items ?? []);
   const topics = useMemo(() => topicsFor(tracking?.items ?? [], filter === "recent"), [tracking, filter]);
   const displayedChange = tracking?.items.find((item) => item.key === changeKey);
   const selectedTopic = displayedChange && topics.find((t) => t.key === displayedChange.topic);
@@ -372,6 +377,7 @@ export function ProjectLogic({ data, model, live, send, configure }: Props) {
   }
 
   function locate(topic: Topic, action: "locate" | "impact", id = topic.anchor?.id, item = topic.items[0]) {
+    review.see(item);
     const addition = choices?.find((a) =>
       a.branch
         ? a.branch.key === item.key
@@ -587,7 +593,13 @@ export function ProjectLogic({ data, model, live, send, configure }: Props) {
   const awaitingProject = !entry && !atlas?.project;
   const previousProject =
     !localOnly && atlas?.project && currentDraft && atlas.generation !== currentDraft.report.generationId;
-  const rootTitle = entry?.title ?? (localOnly ? "本地模块关系" : atlas?.business ? "全局业务逻辑" : "项目架构");
+  const rootTitle =
+    entry?.title ??
+    (localOnly
+      ? "本地模块关系"
+      : atlas?.business && !atlas.layers.project?.architecture
+        ? "全局业务逻辑"
+        : "项目架构");
   const linear =
     !!brief &&
     entry?.category === "core" &&
@@ -657,6 +669,7 @@ export function ProjectLogic({ data, model, live, send, configure }: Props) {
             )}
           </div>
           <div className="pl-actions">
+            {live && control}
             {model?.model && live && !busy && (
               <>
                 {resumable && (
@@ -675,7 +688,11 @@ export function ProjectLogic({ data, model, live, send, configure }: Props) {
                   disabled={!canStart}
                   onClick={() => start()}
                 >
-                  {reportAtlas || resumable ? "重新分析" : "开始分析"}
+                  {reportAtlas?.business && !reportAtlas.layers.project?.architecture
+                    ? "升级为架构图"
+                    : reportAtlas || resumable
+                      ? "重新分析"
+                      : "开始分析"}
                 </button>
               </>
             )}
@@ -929,7 +946,15 @@ export function ProjectLogic({ data, model, live, send, configure }: Props) {
                 <>
                   <div className="pl-directory-title">
                     <h2>
-                      {localOnly ? "本地模块" : atlas.business ? "可展开的业务" : brief ? "核心流程" : "业务流程"}
+                      {localOnly
+                        ? "本地模块"
+                        : atlas.layers.project?.architecture
+                          ? "能力模块"
+                          : atlas.business
+                            ? "可展开的业务"
+                            : brief
+                              ? "核心流程"
+                              : "业务流程"}
                     </h2>
                     <span>{main.length}</span>
                   </div>
@@ -1149,6 +1174,7 @@ export function ProjectLogic({ data, model, live, send, configure }: Props) {
               )}
               {full && tracking && (!growthBar || feed || displayedChange) && (
                 <ChangeList
+                  see={review.see}
                   live={tracking}
                   full={full}
                   topics={topics}
@@ -1269,6 +1295,16 @@ export function ProjectLogic({ data, model, live, send, configure }: Props) {
                   ) : (
                     <LogicPlot
                       key={key}
+                      design={design}
+                      changes={tracking}
+                      review={review}
+                      locateFile={(file, line = 1) =>
+                        send({
+                          type: "source",
+                          revision: data.revision,
+                          ref: { file, line, endLine: line, revision: data.revision },
+                        })
+                      }
                       path={path!}
                       shell={shell}
                       onLayout={(report) => send({ type: "layoutReport", report })}
@@ -1327,7 +1363,10 @@ export function ProjectLogic({ data, model, live, send, configure }: Props) {
                       recent={filter === "recent"}
                       impact={impact}
                       levelOnly={levelOnly}
-                      switchItem={(i) => focusChange(i.key)}
+                      switchItem={(i) => {
+                        review.see(i);
+                        focusChange(i.key);
+                      }}
                       jump={(id) => locate(selectedTopic, "locate", id, displayedChange)}
                       close={() => {
                         focusChange(undefined);

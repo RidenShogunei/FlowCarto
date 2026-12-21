@@ -1,0 +1,133 @@
+.am .pl-plot[data-condensed] .pl-block .pl-action {
+  gap: 2px;
+  padding: 5px 10px;
+}
+.am .pl-plot[data-condensed] .pl-action strong {
+  font-size: 14px;
+  line-height: 1.25;
+}
+.am .pl-plot[data-condensed] .pl-action .pl-meaning {
+  font-size: 12px;
+  line-height: 1.35;
+}
+.am .pl-plot [data-relation="evaluates"] .pl-wire {
+  stroke-dasharray: 6 4;
+}
+.am .pl-plot [data-relation="shares"] .pl-wire {
+  stroke-dasharray: 2 4;
+}
+.am {
+  flex: 1;
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+  gap: 7px;
+  container-type: inline-size;
+}
+.am-head,
+.am-path {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.am-head strong {
+  color: var(--ink);
+  margin-right: auto;
+  font-weight: 600;
+  font-size: 13px;
+}
+.am small {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 400;
+  padding-inline-start: 4px;
+}
+.am-head button,
+.am-head select,
+.am-detail button,
+.am-path button,
+button.am-path {
+  border: 1px solid var(--rule);
+  background: var(--surface);
+  color: var(--text);
+  padding: 4px 8px;
+  font: inherit;
+  font-size: 12px;
+  border-radius: 5px;
+  cursor: pointer;
+  max-width: 100%;
+  text-align: left;
+}
+.am-head button:hover,
+.am-path button:hover,
+.am-detail button:hover {
+  border-color: var(--accent);
+  color: var(--accent-hi);
+}
+.am .am-news {
+  color: var(--changed-wire);
+  background: var(--changed-well);
+}
+.am .am-warn {
+  color: var(--caution);
+  background: var(--caution-well);
+}
+.am-path button {
+  background: transparent;
+  color: var(--accent);
+  border: 0;
+}
+.am-detail {
+  padding: 10px 12px;
+  border: 1px solid var(--rule);
+  border-radius: 7px;
+  background: var(--surface);
+  overflow: auto;
+  max-height: 220px;
+  flex-shrink: 0;
+  display: grid;
+  gap: 6px;
+  font-size: 12px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.am-detail article {
+  padding: 6px 0;
+  border-top: 1px solid var(--rule);
+}
+.am-detail article button {
+  border: 0;
+  padding-inline: 0;
+  color: var(--accent);
+  overflow-wrap: anywhere;
+}
+.am .pl-action strong {
+  font-size: 14px;
+}
+.am .pl-action .pl-meaning {
+  font-size: 12px;
+  line-height: 1.5;
+}
+.am .pl-block:not([data-changed="true"]) .pl-node-cap {
+  color: var(--accent);
+}
+.am .pl-plot {
+  min-height: 300px;
+}
+@container (max-width:480px) {
+  .am-head {
+    row-gap: 4px;
+  }
+  .am-head strong {
+    width: 100%;
+  }
+  .am-head select {
+    flex: 1;
+    min-width: 80px;
+  }
+  .am-detail {
+    max-height: 160px;
+  }
+}

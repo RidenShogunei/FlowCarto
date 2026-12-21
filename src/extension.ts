@@ -1,3 +1,6 @@
+import { reviews } from "./reviewStore";
+import { readDesign, saveDesign } from "./designStore";
+import { parseDesign } from "./designRules";
 import { createHash, randomUUID } from "node:crypto";
 import * as path from "node:path";
 import * as vscode from "vscode";
@@ -93,6 +96,7 @@ class Workbench implements vscode.Disposable {
       undefined,
       (id) => this.session.get(id),
       this.diagnostics,
+      () => readDesign(folder.uri.fsPath).design.guidance,
     );
     const saved = context.workspaceState?.get<ModelScopeSelection>(this.autoKey + ".selection");
     const paths = saved && validPathScope(saved.paths);
@@ -578,6 +582,53 @@ class Workbench implements vscode.Disposable {
 
   private async handle(message: ViewMessage, surface: Surface) {
     switch (message?.type) {
+      case "architectureDesign": {
+        const view = surface === "sidebar" ? this.sidebar?.webview : this.panel?.webview;
+        if (!view || typeof message.request !== "string") break;
+        const root = this.folder.uri.fsPath;
+        const reply = (value?: unknown, error?: string) =>
+          view.postMessage({ type: "architectureDesignResult", request: message.request, value, error });
+        try {
+          if (message.action === "reviews") {
+            if (message.patch && !vscode.workspace.isTrusted) throw Error("请信任工作区后再保存查看记录。");
+            void reply(reviews(root, message.patch));
+            break;
+          }
+          if (message.action === "read") {
+            void reply(readDesign(root));
+            break;
+          }
+          if (!vscode.workspace.isTrusted) throw Error("请先信任工作区，再修改或导入架构定义。");
+          const filters = { "FlowCarto 项目定义": ["json"] };
+          if (message.action === "save") {
+            void reply(saveDesign(root, message.revision ?? "", parseDesign(message.design)));
+          } else if (message.action === "export") {
+            const uri = await vscode.window.showSaveDialog({
+              filters,
+              defaultUri: vscode.Uri.joinPath(this.folder.uri, "flowcarto.design.json"),
+            });
+            if (uri)
+              await vscode.workspace.fs.writeFile(
+                uri,
+                Buffer.from(JSON.stringify(parseDesign(message.design), null, 2) + "\n", "utf8"),
+              );
+            void reply();
+          } else if (message.action === "import") {
+            const [uri] = (await vscode.window.showOpenDialog({ filters, canSelectMany: false })) ?? [];
+            if (!uri) {
+              void reply();
+              break;
+            }
+            if ((await vscode.workspace.fs.stat(uri)).size > 524288) throw Error("定义文件不能超过 512 KiB。");
+            void reply(
+              parseDesign(JSON.parse(Buffer.from(await vscode.workspace.fs.readFile(uri)).toString("utf8"))),
+            );
+          }
+        } catch (e) {
+          void reply(undefined, e instanceof Error ? e.message : "架构定义操作失败。");
+        }
+        break;
+      }
       case "layoutReport": {
         const layout = readLayoutReport(message.report);
         if (layout)

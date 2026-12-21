@@ -1,4 +1,6 @@
 declare const FLOWCARTO_ICON: string;
+import { reviews } from "./reviewStore";
+import { readDesign, saveDesign } from "./designStore";
 import { randomBytes } from "node:crypto";
 import { spawn } from "node:child_process";
 import { readFileSync, statSync, watch } from "node:fs";
@@ -35,6 +37,7 @@ async function monitor(root: string) {
     },
     220,
     (map) => cache.write({ ...map, serviceKey }),
+    () => readDesign(root).design.guidance,
   );
   const cache = new CanvasCache(workerData.projectKey, (error, time) => ai.cacheStatus(error, time));
   const index = new CanvasIndex(workerData.projectKey, (message) =>
@@ -449,6 +452,27 @@ async function serve(root: string) {
     }
     if (req.headers.authorization !== "Bearer " + token) return reject();
     lastVisit = Date.now();
+    const reviewing = req.url === "/reviews";
+    if ((reviewing || req.url === "/design") && (req.method === "GET" || req.method === "POST")) {
+      try {
+        if (req.method === "GET") {
+          json(res, reviewing ? reviews(root) : readDesign(root));
+          return;
+        }
+        if (req.headers["content-type"] !== "application/json") return reject(415);
+        const chunks: Buffer[] = [];
+        let bytes = 0;
+        for await (const part of req) {
+          if ((bytes += part.length) > 524288) return reject(413);
+          chunks.push(part);
+        }
+        const { revision, design, patch } = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+        json(res, reviewing ? reviews(root, patch) : saveDesign(root, revision, design));
+      } catch (e) {
+        json(res, { error: e instanceof Error ? e.message : "架构定义保存失败。" });
+      }
+      return;
+    }
     if (req.method === "POST" && req.url === "/stop") {
       await shutdown();
       res.once("finish", close);

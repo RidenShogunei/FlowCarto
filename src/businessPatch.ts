@@ -1,3 +1,4 @@
+import { effectTarget } from "./capabilityDiscovery";
 import type { BusinessAddition } from "./businessGrowth";
 import type { BusinessChange, LocalQuestion } from "./businessChanges";
 import { digest, restrictedLine } from "./businessEvidence";
@@ -173,8 +174,9 @@ export class PatchContext {
     const queue = [...new Set(anchors.map((a) => a.root))].map((from) => ({ from, at: from, via: "" }));
     for (const { from, at, via } of queue) {
       for (const edge of links) {
-        if (edge.resume || "overview/" + edge.from !== at) continue;
-        const id = "overview/" + edge.to,
+        const to = effectTarget(edge, at.slice("overview/".length));
+        if (!to) continue;
+        const id = "overview/" + to,
           node = this.nodes.get(id),
           ref = edge.evidence[0] ?? node?.evidence[0];
         if (!node || !ref || from === id || !clean(edge.title, 100) || !clean(node.title, 100)) continue;

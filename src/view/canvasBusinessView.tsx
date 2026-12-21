@@ -1,3 +1,5 @@
+import { useReview } from "./useReview";
+import { useDesign } from "./designBridge";
 import { useEffect, useRef, useState } from "react";
 import type { BusinessView, CanvasSnapshot } from "../canvasProtocol";
 import type { BusinessChange } from "../businessChanges";
@@ -215,6 +217,8 @@ export function BusinessCanvas({
     full && view.localBase === undefined
       ? (changes?.additions?.reduce<LogicAtlas | undefined>((a, x) => a && withAddition(a, x), raw) ?? raw)
       : raw;
+  const review = useReview(items);
+  const { design, control } = useDesign(raw?.layers.project);
   const steps = atlas ? trail(atlas, names) : [];
   const path = steps.at(-1)?.path ?? "project";
   const layer = atlas?.layers[path];
@@ -225,7 +229,7 @@ export function BusinessCanvas({
   useEffect(() => {
     if (!active) return;
     const listener = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !e.defaultPrevented) back();
+      if (e.key === "Escape" && !e.defaultPrevented && !document.querySelector("dialog[open]")) back();
     };
     window.addEventListener("keydown", listener);
     return () => window.removeEventListener("keydown", listener);
@@ -265,6 +269,7 @@ export function BusinessCanvas({
   );
   const status = (
     <div className="fc-business-status">
+      {control}
       {view.previousModel && <span>已保留业务图和分析进度 · 新配置为 {modelLabel}</span>}
       {view.cachedAt && (
         <span title={new Date(view.cachedAt).toLocaleString()}>
@@ -335,7 +340,11 @@ export function BusinessCanvas({
           <button onClick={() => void action("pause")}>暂停 AI</button>
           {atlas && !busy && (
             <button className={view.retryBuild ? "fc-primary" : ""} onClick={() => void action("review")}>
-              {view.retryBuild ? "重试未完成建图" : "重新核对"}
+              {view.retryBuild
+                ? "重试未完成建图"
+                : atlas.layers.project?.architecture
+                  ? "重新核对"
+                  : "升级为架构图"}
             </button>
           )}
           {atlas && !busy && !!view.deferred && (
@@ -388,13 +397,20 @@ export function BusinessCanvas({
         {(enabled || view.tasks > 0) && status}
         {notice}
         {items.length > 0 && (
-          <button className="fc-summary" data-hot="true" onClick={() => jump(items[0].file, items[0].after?.line)}>
+          <button
+            className="fc-summary"
+            data-hot="true"
+            onClick={() => {
+              review.see(items[0]);
+              jump(items[0].file, items[0].after?.line);
+            }}
+          >
             业务变化 · {items.length}　{items[0].headline} →
           </button>
         )}
         <section className="fc-intro">
           <small>FLOWCARTO　/　{snapshot.project}</small>
-          <h2>{enabled ? "正在提炼业务流程" : "从业务流程读到实现代码"}</h2>
+          <h2>{enabled ? "正在识别模块与协作关系" : "从项目架构下钻业务逻辑"}</h2>
           {enabled ? (
             <>
               <p>总图生成后即可下钻。核心分支逐步显示，可按需继续深入。</p>
@@ -417,6 +433,7 @@ export function BusinessCanvas({
                 AI 后重开仍保持暂停。
               </p>
               {enable}
+              {view.tasks === 0 && control}
             </>
           )}
         </section>
@@ -433,7 +450,9 @@ export function BusinessCanvas({
     ...layer,
     nodes: layer.nodes.map((n, i) => {
       const note = marks[i].direct.find((c) => c.explanation)?.explanation;
-      return note && path === "project" && view.localBase === undefined ? { ...n, rule: note.what } : n;
+      return note && !layer.architecture && path === "project" && view.localBase === undefined
+        ? { ...n, rule: note.what }
+        : n;
     }),
   };
   const selected = panel?.kind === "node" ? layer.nodes[findStep(layer, panel.node)] : undefined;
@@ -513,6 +532,11 @@ export function BusinessCanvas({
       <div className="fc-body">
         <LogicPlot
           key={path}
+          design={design}
+          changes={changes?.revision === snapshot.revision ? changes : undefined}
+          review={review}
+          reviewItems={(n) => marks[graph.nodes.indexOf(n)]?.direct ?? []}
+          locateFile={jump}
           camera={cameras.current.get(path)!}
           partial={!!atlas.partial}
           path={path}
@@ -581,6 +605,7 @@ export function BusinessCanvas({
                         {match?.n && (
                           <button
                             onClick={() => {
+                              review.see(item);
                               go(locate(atlas, match.p));
                               show({ kind: "node", node: match.n! });
                             }}
@@ -588,7 +613,13 @@ export function BusinessCanvas({
                             定位流程 · {match.n.title} →
                           </button>
                         )}
-                        <Change item={item} jump={jump} />
+                        <Change
+                          item={item}
+                          jump={(file, line) => {
+                            review.see(item);
+                            jump(file, line);
+                          }}
+                        />
                       </div>
                     );
                   })}
@@ -612,7 +643,14 @@ export function BusinessCanvas({
                   {wire && !!linked.length && <h3>引用的源码有改动 · 需核对该条件</h3>}
                   {selected?.pending && <p>{selected.pending}</p>}
                   {linked.map((item) => (
-                    <Change key={item.key} item={item} jump={jump} />
+                    <Change
+                      key={item.key}
+                      item={item}
+                      jump={(file, line) => {
+                        review.see(item);
+                        jump(file, line);
+                      }}
+                    />
                   ))}
                   <Evidence refs={refs} api={api} snapshot={snapshot} jump={jump} base={atlas.revision} />
                 </>

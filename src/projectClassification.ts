@@ -84,6 +84,22 @@ function directoryRules(revision: Revision, overrides: Readonly<Record<string, S
   return [...rules].sort(([a], [b]) => b.length - a.length || a.localeCompare(b));
 }
 
+// Some projects ship their only interactive host under "demo". Require a
+// real server handler with a listener. Fixtures and explicit rules still win.
+export function serviceFolders(revision: Pick<Revision, "files">, files: readonly string[]) {
+  const dirs = new Set<string>();
+  for (const file of files) {
+    if (!/\.(?:py|[cm]?[jt]sx?)$/i.test(file) || namedTest.test(file.split("/").at(-1)!)) continue;
+    const source = revision.files[file] ?? "";
+    if (
+      (/\bdef\s+do_(?:POST|GET)\s*\(/.test(source) && /\.serve_forever\s*\(/.test(source)) ||
+      (/\.(?:post|get|route)\s*\(/.test(source) && /\.(?:listen|run)\s*\(/.test(source))
+    )
+      dirs.add(file.slice(0, file.lastIndexOf("/") + 1));
+  }
+  return dirs;
+}
+
 export function classifyProject(
   revision: Revision,
   overrides: Readonly<Record<string, SourceGroup>> = {},
@@ -97,6 +113,10 @@ export function classifyProject(
     entries.filter((entry) => entry.kind === "page" || entry.kind === "http").map((entry) => entry.source.file),
   );
   const rules = directoryRules(revision, overrides);
+  const hosts = serviceFolders(
+    revision,
+    Object.keys(revision.files).filter((f) => /(^|\/)demos?\//i.test(f)),
+  );
   const result = new Map<string, SourceClassification>();
   const developmentCandidates = new Set<string>();
   const evaluationCandidates = new Set<string>();
@@ -107,6 +127,12 @@ export function classifyProject(
     const name = parts.pop()!;
     let classification: SourceClassification;
     if (override && group) classification = { group, reason: "项目范围设置：" + override };
+    else if (
+      hosts.has(file.slice(0, file.lastIndexOf("/") + 1)) &&
+      !namedTest.test(name) &&
+      !parts.some((p) => testFolders.test(p) || (exampleFolders.test(p) && !/^demos?$/.test(p)))
+    )
+      classification = { group: "product", reason: "可执行的交互服务" };
     else if (parts.some((part) => exampleFolders.test(part)))
       classification = { group: "example", reason: "样例或测试素材目录" };
     else if (parts.some((part) => testFolders.test(part)) || namedTest.test(name)) {

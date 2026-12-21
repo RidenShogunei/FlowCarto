@@ -12,6 +12,7 @@ type Props = {
   summary?: (n: LogicAction) => string | undefined;
   label?: (n: LogicAction) => string | undefined;
   selected?: string;
+  nodeProgress?: (n: LogicAction) => import("./reviewProgress").NodeProgress | undefined;
 };
 
 export function RouteOverview({
@@ -24,6 +25,7 @@ export function RouteOverview({
   summary,
   label,
   selected,
+  nodeProgress,
 }: Props) {
   const { nodes } = layer;
   const status = (i: number) =>
@@ -42,12 +44,19 @@ export function RouteOverview({
         type="button"
         className="br-node"
         data-mark={mark}
+        data-review={nodeProgress?.(n)?.tone}
+        data-review-dim={nodeProgress?.(n)?.dim || undefined}
         aria-pressed={!!selected && selected === (n.id ?? n.title)}
         title={[n.title, n.rule, ...rest].join("\n")}
         onClick={() => inspect(primary)}
       >
         <strong>{n.title}</strong>
-        {mark && <b>{mark === "new" ? "新增" : (label?.(n) ?? (mark === "impact" ? "可能影响" : "有改动"))}</b>}
+        {mark && (
+          <b>
+            {nodeProgress?.(n)?.text ??
+              (mark === "new" ? "新增" : (label?.(n) ?? (mark === "impact" ? "可能影响" : "有改动")))}
+          </b>
+        )}
         <small>
           {(mark && summary?.(n)) ||
             (rest.length ? "另有 " + rest[0] + (rest.length > 1 ? " 等 " + rest.length + " 项" : "") : n.rule)}

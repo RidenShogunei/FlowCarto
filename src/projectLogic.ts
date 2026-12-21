@@ -5,6 +5,7 @@ export const linkKinds = ["call", "event", "data", "condition", "shared"] as con
 export type LogicKind = (typeof linkKinds)[number];
 export type LogicOrigin = "model" | "report" | "local" | "flow";
 export interface LogicAction {
+  capability?: { key: string; files: string[] };
   title: string;
   role: string;
   input: string;
@@ -30,6 +31,8 @@ export interface LogicAction {
   target?: SourceRef;
 }
 export interface LogicWire {
+  relation?: import("./model").ModuleRelation;
+  resolved?: true;
   resume?: true;
   integration?: "uses" | "invoked" | "shared" | "optional" | "branch" | "impact";
   from: number;
@@ -40,6 +43,7 @@ export interface LogicWire {
   evidence: SourceRef[];
 }
 export interface LogicLayer {
+  architecture?: import("./capabilityDiscovery").Architecture;
   business?: boolean;
   title: string;
   nodes: LogicAction[];
