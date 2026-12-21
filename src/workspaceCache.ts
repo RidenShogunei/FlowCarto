@@ -26,8 +26,8 @@ interface SavedWorkspace {
 }
 
 const cacheFormat = "workbench-cache-1";
-const pythonIndexVersion = 6;
-const scriptIndexVersion = 3;
+const pythonIndexVersion = 7;
+const scriptIndexVersion = 4;
 const digest = (text:string) => createHash("sha256").update(text).digest("hex");
 const completeInventory = (inventory:ProjectInventory, git?:RevisionGitIdentity) =>
   !inventory.byteLimitReached && !inventory.unavailable.length && (!inventory.gitFiltered || git?.kind==="git");
@@ -88,8 +88,8 @@ export class WorkspaceCache {
       const same=sameFiles&&sameGitIdentity(saved.git,git);
       let history:HistoryArchive|undefined;
       if(allowHistory&&sameHistoryBranch(saved.git,git)&&saved.journal&&
-        // v6 adds display-only constructor sites and CLI descriptions.
-        (saved.pythonIndexVersion===pythonIndexVersion||saved.pythonIndexVersion===5)&&saved.scriptIndexVersion===scriptIndexVersion){
+        // The new fact fields are optional. Reindex live files, retain older map anchors.
+        [5,6,pythonIndexVersion].includes(saved.pythonIndexVersion??0)&&[3,scriptIndexVersion].includes(saved.scriptIndexVersion??0)){
         try{
           history=unpackHistory(saved.journal,saved.files,git,saved.id);
           if(history)history.report=saved.model?.baseline?.revision;

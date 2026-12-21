@@ -6,6 +6,18 @@ import { scriptStructure } from "../src/scriptStructure.ts";
 import { Session } from "../src/session.ts";
 import { emptyStructure } from "../src/liveArchitecture.ts";
 
+test("a ternary threshold records both outcomes and rejects a simultaneous outcome edit",()=>{
+  const get=(limit,fee)=>scriptStructure({"shipping.js":
+    "export function shippingFee(amount) { return amount >= "+limit+" ? 0 : "+fee+"; }"},{}).files[0].procedures[0].facts;
+  const first=get(99,8),next=get(129,8);
+  assert.equal(first.rule.kind,"guard");
+  assert.equal(first.rule.effect,"返回 0");
+  assert.equal(first.rule.otherwise,"返回 8");
+  assert.equal(next.rule.value,"129");
+  assert.equal(first.mask,next.mask);
+  assert.notEqual(next.mask,get(129,9).mask);
+});
+
 const server="app/server.py",task="shop/order.py",cache="lib/cache.py";
 const ref=(file,line,endLine=line)=>({file,line,endLine,revision:1});
 const proc=(name,line,endLine,output)=>({name,line,endLine,output});

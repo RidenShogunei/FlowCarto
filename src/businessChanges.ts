@@ -1,3 +1,6 @@
+import { fileFacts, type BusinessFact } from "./businessFacts";
+import { assessPath } from "./ruleChanges";
+import type { RuleChange, StructureLink } from "./architecture";
 import { selectedFiles } from "./agentSources";
 import { samePathScope, validPathScope } from "./analysisScope";
 import { digest, restrictedLine } from "./businessEvidence";
@@ -12,12 +15,15 @@ import {numericContext} from "./canvasRules";
 import { assignTopics, lastEdit } from "./changeTopics";
 import { businessImpact, impactScope, type Impact } from "./businessImpact";
 
-export type ChangeTarget={id:string;title:string;why:string;candidate?:boolean;gap?:number;reader?:boolean};
+export type ChangeTarget={id:string;title:string;why:string;candidate?:boolean;gap?:number;reader?:boolean;site?:SourceRef;business?:string;outcome?:string};
+type SkippedCall={title:string;why:string;site:SourceRef};
+type Trace={rule:RuleChange;skipped:SkippedCall[];current:Revision};
 export type BusinessChange={
   key:string;file:string;kind:"added"|"removed"|"edited"|"unavailable";
   touched:number;topic:string;headline:string;structure?:string;
   attachment?:Attachment;connections?:Connection[];localReason?:string;outline?:boolean;
-  recent?:{base:number;before?:SourceRef;after?:SourceRef;oldText:string;newText:string;clipped:boolean};
+  fact?:BusinessFact;skipped?:SkippedCall[];
+  recent?:{fact?:BusinessFact;base:number;before?:SourceRef;after?:SourceRef;oldText:string;newText:string;clipped:boolean};
   before?:SourceRef;after?:SourceRef;
   oldText:string;newText:string;clipped:boolean;
   direct:ChangeTarget[];possible:ChangeTarget[];
@@ -67,7 +73,7 @@ export class BusinessBaseline{
   private readonly index:Index;
   private readonly clues:ChangeClues;
   private readonly nodes:NodeEntry[]=[];
-  private readonly callers=new Map<string,SourceRef[]>();
+  private readonly callers=new Map<string,StructureLink[]>();
   private readonly allowed:Set<string>;
   private readonly diffs=new WeakMap<Revision,Map<string,{source:string;ranges:ReturnType<typeof lineRanges>}>>();
   private readonly locations=new Map<string,{direct:ChangeTarget[];possible:ChangeTarget[]}>();
@@ -85,7 +91,7 @@ export class BusinessBaseline{
       const callee=enclosing(this.index,edge.target.file,edge.target.line);
       if(!callee)continue;
       const sites=this.callers.get(callee.id)??[];
-      sites.push(edge.source);
+      sites.push(edge);
       this.callers.set(callee.id,sites);
     }
   }
@@ -112,7 +118,7 @@ export class BusinessBaseline{
     }
     return {direct:hit.direct,possible:hit.possible.slice()};
   }
-  private resolve(file:string,start:number,length:number,field?:Metadata){
+  private resolve(file:string,start:number,length:number,field?:Metadata,trace?:Trace){
     const direct=new Map<string,ChangeTarget>(),possible=new Map<string,ChangeTarget>();
     const end=start+length-1;
     const hit=(ref:SourceRef)=>length>0&&contains(ref,file,start,end);
@@ -185,8 +191,19 @@ export class BusinessBaseline{
       const {id,depth,via}=queue[i];
       if(visited.has(id)||depth>=5)continue;
       visited.add(id);
-      for(const at of (this.callers.get(id)??[]).slice(0,48)){
-        const caller=enclosing(this.index,at.file,at.line);
+      for(const link of (this.callers.get(id)??[]).slice(0,48)){
+        const at=link.source,caller=enclosing(this.index,at.file,at.line);
+        // A fixed input can exclude this call site only. A second call from
+        // the same business entry is still traversed independently.
+        const check=trace&&!depth&&link.target?.file===file&&link.target.line===trace.rule.previous?.line&&
+          (at.file===file||this.revision.files[at.file]===trace.current.files[at.file])?
+          assessPath(trace.rule,[link],[trace.rule.name]):undefined;
+        if(check?.status==="bypassed"&&trace){
+          const node=this.nodes.find(e=>e.node.evidence.some(r=>contains(r,at.file,at.line,at.endLine)));
+          trace.skipped.push({title:node?.node.title??caller?.name??link.label,why:check.reason,site:at});
+          continue;
+        }
+        const outcome=check?.status==="candidate"?check.reason:undefined;
         const route=via&&caller?via+" → "+caller.name:undefined;
         const matched=!leaves.length&&caller&&depth<4&&(route||!possible.size)&&
           (!field||caller.source.endLine-caller.source.line<120)&&
@@ -198,13 +215,19 @@ export class BusinessBaseline{
           const entry=mapped&&this.nodes.find(e=>e.id==="overview/"+mapped.node);
           if(!entry)continue;
           const earlier=possible.get(entry.id);
-          const labels=earlier?.why.startsWith("经入口调用")?earlier.why:"经入口调用";
-          possible.set(entry.id,{id:entry.id,title:entry.node.title,why:labels+" · "+request.title});
+          const labels=earlier?.why.startsWith("经入口调用")?earlier.why.split(" · "):["经入口调用"];
+          if(!labels.includes(request.title))labels.push(request.title);
+          possible.set(entry.id,{id:entry.id,title:entry.node.title,site:at,outcome,why:labels.join(" · ")});
         }
         for(const e of this.nodes){
-          if(e.node.evidence.some(r=>contains(r,at.file,at.line,at.endLine)||
-            !requests.length&&r.file===at.file&&r.line===caller?.source.line))
-            add(possible,e,"上游调用 · "+at.file.split("/").at(-1)+":"+at.line);
+          const exact=e.node.evidence.some(r=>contains(r,at.file,at.line,at.endLine));
+          const earlier=possible.get(e.id);
+          if(exact&&(!earlier||!earlier.site)){
+            possible.set(e.id,{...earlier,id:e.id,title:e.node.title,site:at,
+              outcome,why:"上游调用 · "+at.file.split("/").at(-1)+":"+at.line});
+          }else if(!earlier&&!requests.length&&e.node.evidence.some(r=>r.file===at.file&&r.line===caller?.source.line)){
+            add(possible,e,"同一上游函数 · "+at.file.split("/").at(-1)+":"+at.line);
+          }
         }
         if(requests.length)continue;
         if(caller)queue.push({id:caller.id,depth:depth+1,via:matched?undefined:route});
@@ -264,6 +287,7 @@ export class BusinessBaseline{
       const oldLines=a?.split(/\r?\n/)??[],newLines=b?.split(/\r?\n/)??[];
       const ranges=unavailable?[]:this.ranges(base,file,b??"");
       const coarse=!ranges.length;
+      const facts=!coarse&&!schema&&!attachment?fileFacts(base,current,file,ranges):undefined;
       const whole={oldStart:1,newStart:1,oldLength:oldLines.length,newLength:newLines.length};
       for(const r of coarse?[whole]:ranges){
         const {oldStart:os,newStart:ns,oldLength:ol,newLength:nl}=r;
@@ -316,6 +340,24 @@ export class BusinessBaseline{
         const previous=oldLines.slice(os-1,os-1+ol),updated=newLines.slice(ns-1,ns-1+nl);
         if(previous.some(redacted)||updated.some(redacted)){
           item.localReason="含敏感行，未发送给模型";continue;
+        }
+        const finding=facts?.(item);
+        if(finding){
+          item.fact=finding.fact;
+          if(finding.rule&&finding.fact.isolated&&base===this.revision&&ranges.length===1&&item.direct.length){
+            const skipped:SkippedCall[]=[];
+            item.possible=this.resolve(file,os,ol,field,{rule:finding.rule,skipped,current}).possible;
+            if(skipped.length)item.skipped=skipped;
+          }
+        }
+        if(item.recent&&edit.previous&&edit.range){
+          const recent=edit.previous===base?facts:fileFacts(edit.previous,current,file,[edit.range]);
+          item.recent.fact=recent?.(item.recent)?.fact;
+        }
+        if(item.fact||item.recent?.fact){
+          const withRoot=(t:ChangeTarget)=>({...t,business:this.nodes.find(n=>n.id===t.id.split("/").slice(0,2).join("/"))?.node.title});
+          item.direct=item.direct.map(withRoot);
+          item.possible=item.possible.map(withRoot);
         }
         const large=coarse||ol>32||nl>32||previous.join("").length+updated.join("").length>3200;
         const left=large?outline(previous):previous,right=large?outline(updated):updated;

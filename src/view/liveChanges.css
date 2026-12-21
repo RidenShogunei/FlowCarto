@@ -26,6 +26,17 @@
 .lc-summary>div {gap:4px 10px;line-height:1.55}
 .lc-summary strong {font-size:13px;color:var(--ink);font-weight:600;overflow-wrap:anywhere}
 .lc-summary p {margin:3px 0 0;font-size:11px;color:var(--muted);overflow-wrap:anywhere}
+.lc-summary .lc-facts{margin-top:3px;gap:2px 14px;color:var(--ink);overflow-wrap:anywhere}
+.lc-facts .lc-at{color:var(--changed-wire)}
+.pl-block .pl-meaning[data-fact=true]{color:var(--ink)}
+.lc-detail .lc-verdict{display:grid;gap:5px;padding:0;border:none;background:none}
+.lc-hints{margin-top:10px;color:var(--muted);font-size:11px}
+.lc-hints summary{cursor:pointer}
+.lc-related{column-gap:5px}
+.lc-verdict button{display:grid;gap:3px;padding:6px 10px;text-align:left;border:none;border-left:2px solid var(--rule);
+  cursor:pointer;white-space:normal;overflow-wrap:anywhere;color:var(--ink);font:inherit;background:transparent}
+.lc-verdict button:hover,.lc-verdict button[aria-pressed=true]{background:var(--accent-well);border-color:var(--a)}
+.lc-verdict strong{font-weight:600;color:var(--a)}
 .lc-summary small {color:var(--lc-risk);font-size:11px}
 .lc-summary small[data-proven=true] {color:var(--changed-wire)}
 .lc-rev {font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}

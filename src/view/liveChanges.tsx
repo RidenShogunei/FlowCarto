@@ -1,28 +1,35 @@
 import type { BusinessChanges, BusinessChange, ChangeTarget } from "../businessChanges";
-import { candidates, localRuleText, type Topic } from "../changeTopics";
+import { candidates, factSummary, localRuleText, visibleFact, type Topic } from "../changeTopics";
 import type { Send } from "./sourceControl";
 import { useEffect, useRef, useState } from "react";
 import "./liveChanges.css";
 
 type Flag="direct"|"nested"|"candidate"|"possible";
-export function changeFlags(topics:Topic[],includeImpacts=false){
-  const flags=new Map<string,{kind:Flag;item:BusinessChange}>();
+export function changeFlags(topics:Topic[],includeImpacts=false,recent=false){
+  const flags=new Map<string,{kind:Flag;item:BusinessChange;caption?:string;badge?:string}>();
   const weight={direct:4,nested:3,candidate:2,possible:1};
-  function mark(key:string,kind:Flag,item:BusinessChange){
+  function mark(key:string,kind:Flag,item:BusinessChange,caption?:string,badge?:string){
     const prev=flags.get(key);
-    if(!prev||weight[prev.kind]<weight[kind])flags.set(key,{kind,item});
+    if(!prev||weight[prev.kind]<weight[kind])flags.set(key,{kind,item,caption,badge});
   }
   for(const topic of topics)for(const item of topic.items){
     if(item.attachment?.external)continue;
+    const fact=visibleFact(item,recent);
+    const paired=fact?.predicate&&topic.items.length===2&&topic.items.every(i=>visibleFact(i,recent)?.predicate===fact.predicate);
     for(const target of [...item.direct,...candidates(item)]){
       const direct=item.direct.includes(target);
       const candidate=target.candidate||target.id===topic?.anchor?.id;
-      if(!direct&&!candidate&&!includeImpacts)continue;
-      if(!includeImpacts&&!direct&&item.direct.length)continue;
+      const caller=fact&&target.site;
+      if(!includeImpacts&&!direct&&!caller&&(!candidate||item.direct.length||paired&&target.id!==topic.anchor?.id))continue;
       const kind=candidate?"candidate":"possible";
+      const summary=paired?factSummary(topic.items,recent):fact?.caption??fact?.summary;
+      const caption=summary&&(direct||candidate?summary:caller?
+        (topic.anchor?"关联「"+topic.anchor.title+"」":"关联调用")+" · 需复核":undefined);
+      const badge=direct?fact?.label:undefined;
       const parts=target.id.split("/");
-      mark(target.id,direct?"direct":kind,item);
-      for(let i=2;i<parts.length;i++)mark(parts.slice(0,i).join("/"),direct?"nested":kind,item);
+      mark(target.id,direct?"direct":kind,item,caption,badge);
+      const parent=direct&&caption?target.title+" · "+caption:caption;
+      for(let i=2;i<parts.length;i++)mark(parts.slice(0,i).join("/"),direct?"nested":kind,item,parent,badge);
     }
   }
   return flags;
@@ -122,6 +129,22 @@ function difference(live:BusinessChanges,item:BusinessChange,send:Send,recent:bo
   send({type:"diff",revision:live.revision,base:part?.base??live.base,file:item.file,
     line:part?.after?.line??part?.before?.line??item.after?.line??item.before?.line??1});
 }
+function FactLine({topic,recent}:{topic:Topic;recent:boolean}){
+  const facts=topic.items.flatMap(i=>visibleFact(i,recent)??[]);
+  if(!facts.length)return null;
+  const names=(targets:ChangeTarget[])=>[...new Set(targets.map(t=>t.business??t.title))];
+  const direct=names(topic.direct);
+  const related=names(topic.possible.filter(t=>t.site)).filter(n=>!direct.includes(n));
+  const list=(values:string[])=>values.slice(0,3).join("、")+(values.length>3?" 等 "+values.length+" 项":"");
+  const where=topic.anchor?.business??topic.anchor?.title;
+  return <div className="lc-facts">
+    {facts.length===1&&<span>{facts[0].effect}</span>}
+    {direct.length>0?<span className="lc-at">涉及 {list(direct)}</span>:
+      where&&<span className="lc-risk">候选业务 · {where}</span>}
+    {!!related.length&&<span className="lc-risk">需复核 {list(related)}</span>}
+  </div>;
+}
+
 type ListProps={live:BusinessChanges;topics:Topic[];current?:Topic;open:Open;send:Send;
   expanded:boolean;filter:Filter;select:(filter:Filter)=>void;toggle:()=>void;full:BusinessChanges};
 export function ChangeList({live,topics,current,open,send,expanded,filter,select,toggle,full}:ListProps){
@@ -152,15 +175,17 @@ export function ChangeList({live,topics,current,open,send,expanded,filter,select
         const at=t.anchor?.title;
         const addition=full.additions?.find(a=>a.module?.files.some(r=>r.file===item.file));
         const helper=item.attachment?.external;
-        const summary=helper?item.attachment?.signals.join("、"):item.explanation?.what;
+        const summary=helper?item.attachment?.signals.join("、"):!recent&&item.explanation?.what;
+        const title=factSummary(t.items,recent)??t.title;
         const checking=!!t.items.some(i=>live.progress?.active.includes(i.key));
         return <div className="lc-entry" key={t.key} data-current={current?.key===t.key}>
           <div className="lc-summary">
             <div>{!expanded&&topics.length>1&&!current&&<button className="lc-more" onClick={toggle}>全部 {topics.length} 项</button>}
               <span className="lc-rev">R{t.touched}</span>
-              <strong title={t.title}>{t.title}</strong>
+              <strong title={title}>{title}</strong>
               <small data-proven={!!t.direct.length||!!addition} data-extra={helper}>{addition?"已归入模块":t.status}</small>
               {checking&&<span className="lc-rev">解读中</span>}</div>
+            <FactLine topic={t} recent={recent}/>
             {expanded&&<p>{addition?"新增模块 · "+addition.title:helper?"独立入口":at?(t.direct.length?"所在规则":"候选位置")+" · "+at:"尚未关联到原图"}
               {"　"}{short(item.file)}{new Set(t.items.map(x=>x.file)).size>1?" 等 "+new Set(t.items.map(x=>x.file)).size+" 个文件":""}
               {" · "+t.items.length+" 处 · "+itemStage(live,item)}</p>}
@@ -188,15 +213,19 @@ export function ChangeDetail({live,item,topic,send,close,jump,switchItem,path,re
   const target=(t:ChangeTarget)=><button key={t.id} type="button" className="lc-link" onClick={()=>jump(t.id)} title={t.why}>
     {t.title}<span aria-hidden="true"> ↗</span></button>;
   const related=candidates(item);
-  const text=localRuleText(item);
+  const text=recent||shown.fact?undefined:localRuleText(item);
+  const note=recent?undefined:item.explanation;
+  const headline=factSummary(topic.items,recent)??topic.title;
   const tool=item.attachment;
   const connections=(impact?topic.items:[item]).flatMap(i=>i.connections??[]);
-  const links=impact?topic.possible:related;
+  const all=impact?topic.possible:related;
+  const links=shown.fact?all.filter(t=>t.site||t.id===topic.anchor?.id):all;
+  const hints=all.filter(t=>!links.includes(t));
   const direct=impact?topic.direct:item.direct;
   const candidate=topic.anchor&&!topic.direct.length;
   const unknown=topic.items.filter(i=>!i.direct.length&&!candidates(i).length);
   return <aside className="pl-proof lc-detail" ref={panel} aria-label="业务改动详情">
-    <div className="pl-aside-top"><strong>{tool?"评测接入":impact?"全局影响":topic.anchor?"规则定位":"改动详情"} · {topic.title}</strong>
+    <div className="pl-aside-top"><strong>{tool?"评测接入":impact?"全局影响":topic.anchor?"规则定位":"改动详情"} · {headline}</strong>
       <span className="lc-loc" title={item.file}>{short(item.file)} · L{loc}</span>
       {item.kind!=="unavailable"&&<button type="button" className="text-button lc-diff" onClick={()=>difference(live,item,send,recent)}>源码差异 ↗</button>}
       <button className="text-button" type="button" onClick={close}>收起</button>
@@ -211,20 +240,30 @@ export function ChangeDetail({live,item,topic,send,close,jump,switchItem,path,re
     </div>}
     <div className="lc-grid">
       <div>
+        {topic.items.some(i=>visibleFact(i,recent))&&<section className="lc-verdict" aria-label="已核对的规则">
+          {topic.items.map(i=>{
+            const fact=visibleFact(i,recent);
+            if(!fact)return null;
+            return <button key={i.key} aria-pressed={i===item} onClick={()=>switchItem(i)}>
+              <strong>{fact.summary}</strong><span>{fact.effect}</span>
+            </button>;
+          })}
+          {topic.items.length>1&&shown.fact?.predicate&&<small>各处的其余前提可能不同，需分开核对。</small>}
+        </section>}
         <p className="lc-stage"><b>{itemStage(live,item)}</b>R{item.touched} · {item.file}</p>
         {tool?<p><b>评测范围</b>{tool.consumes.length?"脚本使用 "+tool.consumes.join("、"):"未解析到可确认的调用目标"}。</p>:
-          item.explanation?<><p><b>变化</b>{item.explanation.what}</p>
-          <p><b>可能的影响</b>{item.explanation.risk}</p></>:item.kind==="unavailable"?
+          note?<><p><b>AI 解读</b>{note.what}</p>
+          <p><b>可能的影响</b>{note.risk}</p></>:shown.fact?null:item.kind==="unavailable"?
           <p>无法读取当前文件，暂不判定为删除。</p>:
           <p>{item.direct.length?"差异覆盖原图中的规则依据。":related.length?"已找到关联位置，业务归属待核对。":"缺少从当前差异到原图的调用或字段证据。"}
             </p>}
-        {impact&&<>
-          <p><b>业务规则</b>{topic.status} · {topic.title}</p>
+        {impact&&(!shown.fact||topic.structure.length>0||unknown.length>0)&&<>
+          {!shown.fact&&<p><b>业务规则</b>{topic.status} · {topic.title}</p>}
           <p><b>模块职责</b>{topic.direct.length?"原图依据被修改，职责是否改变仍需核对。":"暂无直接证据表明原有职责改变。"}</p>
           <p><b>模块连接</b>{topic.structure.length?topic.structure.join("、")+"，业务连接变化待核对。":"未发现模块连接发生变化的证据。"}</p>
           {!!unknown.length&&<p><b>证据不足</b>{unknown.length} 处未能单独关联，已保留差异。</p>}
         </>}
-        {!item.explanation&&text&&<div className="lc-quote">
+        {!note&&!shown.fact&&text&&<div className="lc-quote">
           {text.before&&<p><b>原文</b>{text.before}</p>}
           {text.after&&<p><b>现文</b>{text.after}</p>}
         </div>}
@@ -242,7 +281,17 @@ export function ChangeDetail({live,item,topic,send,close,jump,switchItem,path,re
             <small>{short(c.site.file)} L{c.site.line} → <button className="lc-link" title="打开调用目标" onClick={()=>send({type:"source",revision:c.target.revision??live.revision,ref:c.target,selectRange:true})}>{short(c.target.file)} L{c.target.line}</button></small></div>)}</div>}
         {direct.length>0&&<div><h4>直接改动</h4>{direct.map(target)}</div>}
         {links.length>0&&<div><h4>关联与可能影响 · 需核对</h4>
-          {links.map(t=><div className="lc-related" key={t.id}>{target(t)}<small>{t.why}</small></div>)}</div>}
+          {links.map(t=><div className="lc-related" key={t.id}>{target(t)}<small>{t.why}{!recent&&t.outcome&&" · "+t.outcome}</small>
+            {t.site&&<button className="lc-link" onClick={()=>send({type:"source",revision:t.site!.revision??live.base,ref:t.site!,selectRange:true})}>调用位置 ↗</button>}
+          </div>)}</div>}
+        {!!hints.length&&<details className="lc-hints"><summary>邻近规则与其他线索 · {hints.length}</summary>
+          {hints.map(t=><div className="lc-related" key={t.id}>{target(t)}<small>{t.why}</small></div>)}
+        </details>}
+        {!recent&&!!item.skipped?.length&&<div><h4>以下调用不受这条规则影响</h4>
+          {item.skipped.map(({title,site,why},i)=><div className="lc-related" key={i}>
+            <button className="lc-link" onClick={()=>send({type:"source",revision:site.revision??live.base,ref:site,selectRange:true})}>
+              {title} · L{site.line} ↗</button><small>{why}</small>
+          </div>)}</div>}
         {!tool&&!direct.length&&!links.length&&!connections.length&&<p>先检查 {short(item.file)} 第 {loc} 行的使用位置。缺少关联证据不代表没有影响。</p>}
       </div>
     </div>

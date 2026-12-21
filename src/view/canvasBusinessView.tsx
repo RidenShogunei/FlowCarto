@@ -94,7 +94,8 @@ function Evidence({refs,api,snapshot,jump,base}:{refs:SourceRef[];api:Api;snapsh
 function Change({item,jump}:{item:BusinessChange;jump:Jump}){
   const note=item.explanation;
   return <article className="fc-review">
-    <b>{note?.title||item.headline}</b>
+    <b>{item.fact?.summary||note?.title||item.headline}</b>
+    {item.fact&&<p>{item.fact.effect}</p>}
     {note&&<><p>{note.what}</p><p className="fc-muted">{note.risk}</p></>}
     {item.localReason&&<p>{item.localReason}</p>}
     {(!!item.direct.length||!!item.possible.length)&&<details><summary>原图关联 · {item.direct.length} 处直接关联，{item.possible.length} 处可能影响</summary>
@@ -204,13 +205,14 @@ export function BusinessCanvas({view,snapshot,api,jump,active,modelLabel}:{model
     </nav>
     {status}{notice}
     <button className="fc-summary" data-hot={!!items.length} onClick={()=>show({kind:"changes"})}>
-      {view.localBase!==undefined&&<b>规则变化 · </b>}{outdated&&<b>最新变化 · 图中条件仍为 R{atlas.revision}　</b>}{items.length?changed?.what||items[0].headline:path==="project"?atlas.overview?.purpose:layer.title}
+      {view.localBase!==undefined&&<b>规则变化 · </b>}{outdated&&<b>最新变化 · 图中条件仍为 R{atlas.revision}　</b>}{items.length?items[0].fact?.summary||changed?.what||items[0].headline:path==="project"?atlas.overview?.purpose:layer.title}
     </button>
     <div className="fc-body">
       <LogicPlot key={path} camera={cameras.current.get(path)!} partial={!!atlas.partial} path={path} layer={graph}
         selected={selected?.id??(panel?.kind==="wire"?panel.id:undefined)} childrenAt={i=>!!atlas.layers[path+"/"+i]} onContext={()=>{}}
         hasChange={n=>"id" in n?!!marks[graph.nodes.indexOf(n)]?.direct.length:items.some(i=>n.evidence.some(r=>touches(r,base?i.before:i.after)))}
         affected={n=>{const m=marks[graph.nodes.indexOf(n)];return !!m?.linked.length&&!m.direct.length;}}
+        changeSummary={n=>marks[graph.nodes.indexOf(n)]?.direct.find(i=>i.fact)?.fact?.summary}
         changeLabel={n=>marks[graph.nodes.indexOf(n)]?.direct.length?"有改动":"可能影响"}
         onNode={select} onWire={i=>show({kind:"wire",id:wireKey(layer,layer.edges[i])})}/>
       {panel&&<aside>

@@ -42,12 +42,13 @@ function Context({shell,select}:{shell:Housing;select:(index?:number)=>void}){
   </div>;
 }
 
-export function LogicPlot({layer,selected,onNode,onWire,hasChange,affected,changeFocus,candidate,changeLabel,center,camera,partial,path,shell,onContext,scene,childrenAt}:{
+export function LogicPlot({layer,selected,onNode,onWire,hasChange,affected,changeFocus,candidate,changeLabel,changeSummary,center,camera,partial,path,shell,onContext,scene,childrenAt}:{
   camera:Camera;partial:boolean;path:string;shell?:Housing;onContext:(index?:number)=>void;
   layer:LogicLayer;selected?:string;onNode:(i:number)=>void;onWire:(i:number)=>void;
   hasChange:(item:LogicAction|LogicWire)=>boolean;affected:(item:LogicAction)=>boolean;
   changeFocus?:(node:LogicAction)=>boolean;
-  candidate?:(node:LogicAction)=>boolean;changeLabel?:(node:LogicAction)=>string|undefined;center?:number;
+  candidate?:(node:LogicAction)=>boolean;changeLabel?:(node:LogicAction)=>string|undefined;
+  changeSummary?:(node:LogicAction)=>string|undefined;center?:number;
   scene?:string;childrenAt:(index:number)=>boolean;
 }){
   const box=useRef<HTMLDivElement>(null);
@@ -162,6 +163,7 @@ export function LogicPlot({layer,selected,onNode,onWire,hasChange,affected,chang
           </svg>
           {drawing.nodes.map(p=>{
             const n=layer.nodes[p.id],impact=affected(n),changed=impact||hasChange(n),chosen=focus===p.id;
+            const summary=changeSummary?.(n);
             const matched=highlighted&&n.scenes?.includes(highlighted);
             const neighbor=related(p.id);
             const muted=reviewing?!reviewing(n):focus>=0||wire?!neighbor&&!chosen:!!highlighted&&!matched;
@@ -170,7 +172,7 @@ export function LogicPlot({layer,selected,onNode,onWire,hasChange,affected,chang
             return <div className="pl-block" data-id={p.id} data-role={n.projectRole} data-addition={n.addition} key={nameKey(n)}
               data-active={chosen} data-end={neighbor||!!matched} data-dim={muted} data-changed={changed} data-impact={impact}
               style={{viewTransitionName:portId(path+"/"+p.id),width:p.w,height:p.h,left:p.x-p.w/2,top:p.y-p.h/2}}>
-              <button type="button" className="pl-action" title={(n.returnTo!==undefined?"回到已有调用":n.terminal?"查看源码":"展开")+" · "+n.title+"\n"+n.rule} aria-pressed={chosen}
+              <button type="button" className="pl-action" title={(n.returnTo!==undefined?"回到已有调用":n.terminal?"查看源码":"展开")+" · "+n.title+"\n"+(summary?summary+"\n":"")+n.rule} aria-pressed={chosen}
                 onPointerEnter={()=>setHover(p.id)} onPointerLeave={()=>setHover(undefined)}
                 onFocus={e=>{if(e.currentTarget.matches(":focus-visible"))setHover(p.id);}} onBlur={()=>setHover(undefined)}
                 onClick={()=>onNode(p.id)}>
@@ -179,7 +181,7 @@ export function LogicPlot({layer,selected,onNode,onWire,hasChange,affected,chang
                     n.addition&&n.part==="file"&&n.projectRole!=="entry"?(n.title.endsWith("__init__.py")?"包定义":"文件 "+two(p.id)):machine?"M-"+two(p.id):label+" "+two(p.id)}
                   <Icon name={n.returnTo!==undefined?"return":n.terminal?"code":"expand"} size={14}/></span>
                 <strong>{n.title}</strong>
-                {layer.business?<span className="pl-meaning">{n.rule||"细节待核对"}</span>:machine?<span className="pl-unit-info">{n.count} 个文件<i/>{n.scenes?.length?n.scenes.length+" 条流程":"源码索引"}</span>:
+                {layer.business?<span className="pl-meaning" data-fact={!!summary}>{summary||n.rule||"细节待核对"}</span>:machine?<span className="pl-unit-info">{n.count} 个文件<i/>{n.scenes?.length?n.scenes.length+" 条流程":"源码索引"}</span>:
                   <code>{n.icon?n.output:ref&&ref.file.split("/").at(-1)+" · L"+ref.line+(ref.endLine>ref.line?"–"+ref.endLine:"")}
                     {childrenAt(p.id)?"  ›":""}</code>}
                 {changed&&<em>{changeLabel?.(n)??(impact?candidate?.(n)?"候选位置":"可能影响":layer.business?"有改动":"变更")}</em>}

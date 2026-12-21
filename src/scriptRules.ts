@@ -38,6 +38,13 @@ export function scriptFacts(fn:ts.FunctionLikeDeclaration,file:ts.SourceFile):Pr
     mark(returned,returned.right,{kind:"guard",parameter:param(returned.left),operator:returned.operatorToken.getText(file),
       effect:"返回 true",otherwise:"返回 false",direct:true});
   }
+  if(returned&&ts.isConditionalExpression(returned)&&ts.isBinaryExpression(returned.condition)){
+    const test=returned.condition, operator=test.operatorToken.getText(file);
+    const yes=literal(returned.whenTrue),no=literal(returned.whenFalse);
+    if(yes&&no&&comparisons.has(operator)&&param(test.left))
+      mark(test,test.right,{kind:"guard",parameter:param(test.left),operator,
+        effect:"返回 "+yes,otherwise:"返回 "+no,direct:true});
+  }
   if(first&&ts.isIfStatement(first)&&ts.isBinaryExpression(first.expression)){
     const test=first.expression, operator=test.operatorToken.getText(file);
     const effect=outcome(first.thenStatement),otherwise=outcome(first.elseStatement??statements?.[1]);

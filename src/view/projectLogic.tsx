@@ -128,7 +128,7 @@ export function ProjectLogic({data,model,live,send,configure}:Props){
   const displayedChange=tracking?.items.find(item=>item.key===changeKey);
   const selectedTopic=displayedChange&&topics.find(t=>t.key===displayedChange.topic);
   const filtered=selectedTopic?.key===isolated?selectedTopic:undefined;
-  const flags=useMemo(()=>changeFlags(filtered?[filtered]:topics,!!filtered&&impact),[filtered,topics,impact]);
+  const flags=useMemo(()=>changeFlags(filtered?[filtered]:topics,!!filtered&&impact,filter==="recent"),[filtered,topics,impact,filter]);
   useEffect(()=>{
     if(changeKey&&!selectedTopic){focusChange(undefined);showImpact(false);pick(undefined);}
   },[filter,changeKey,selectedTopic]);
@@ -552,9 +552,11 @@ export function ProjectLogic({data,model,live,send,configure}:Props){
               }} camera={cameras.current.get(key)!} partial={!!atlas.partial} layer={layer} hasChange={hasChange} affected={affected}
               changeFocus={filtered?n=>!!flag(n):undefined}
               candidate={n=>flag(n)?.kind==="candidate"}
+              changeSummary={n=>flag(n)?.caption}
               changeLabel={n=>{
                 const mark=flag(n);
                 if(!mark||!n.id)return;
+                if(mark.badge)return mark.badge;
                 if(mark.kind==="nested")return "下层改动";
                 if(mark.kind!=="candidate")return;
                 const t=mark.item;

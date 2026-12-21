@@ -326,6 +326,16 @@ export class WorkspaceAnalysis implements vscode.Disposable {
           structure:emptyStructure,issues:[{file:"",line:1,message:errorText(error)}],failed:true}))
         :undefined;
       if (this.disposed) return;
+      if(restored&&restored.history&&(refreshed||refreshedScript)){
+        // Enrich only byte-identical files. An older report retains its own
+        // evidence lines, calling graph and source revision after the upgrade.
+        const updated=new Map([refreshed,refreshedScript].flatMap(result=>result&&!result.failed?
+          result.structure.files.map(f=>[f.file,f.procedures] as const):[]));
+        for(const point of restored.history.points){
+          point.structure={...point.structure,files:point.structure.files.map(f=>
+            updated.has(f.file)&&point.files[f.file]===files[f.file]?{...f,procedures:updated.get(f.file)}:f)};
+        }
+      }
       const captured=this.session.capture(files,inventory,git,restored || undefined,restored?restored.history:undefined);
       const revision=captured ?? previous;
       this.diagnostics.record({stage:"snapshot",outcome:captured ? "captured" : "unchanged",revision:revision?.id,

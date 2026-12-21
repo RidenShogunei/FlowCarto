@@ -9,7 +9,7 @@ import {isScript} from "./workspaceSources";
 import type {Files} from "./session";
 import type {IndexStats} from "./canvasProtocol";
 
-const version="1/"+syntaxVersion;
+const version="2/"+syntaxVersion;
 type Page<T>={key:string;ids:string[];result:T};
 type Book={version:string;scripts:Page<ReturnType<typeof scriptStructure>>[];python:Page<PythonResult>[]};
 type Trees={version:string;script:Record<string,string>;python:Record<string,unknown>;pythonVersion?:number[]};

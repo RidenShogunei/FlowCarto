@@ -6,7 +6,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
 const bundle=await build({
-  stdin:{contents:'export { WorkspacePanel } from "./src/view/workspace"; export { fromReport } from "./src/projectLogic"; export { liveLogicLayout,projectLayout,logicLayout } from "./src/view/logicLayout"; export {changeFlags,layerChanges,LayerNotice} from "./src/view/liveChanges";',
+  stdin:{contents:'export { WorkspacePanel } from "./src/view/workspace"; export { fromReport } from "./src/projectLogic"; export { liveLogicLayout,projectLayout,logicLayout } from "./src/view/logicLayout"; export {changeFlags,layerChanges,LayerNotice,ChangeList,ChangeDetail} from "./src/view/liveChanges";',
     resolveDir:process.cwd()},
   bundle:true,platform:"node",format:"cjs",write:false,loader:{".css":"empty"},packages:"external",
 });
@@ -58,6 +58,28 @@ test("a nested match propagates only up its own branch and survives repeated dri
     assert.equal(flags.has(parent+"/sibling"),false);
   }
 });
+test("the original map shows the fact and its verified callers even before expanding details",()=>{
+  const direct={id:"overview/fee/check",title:"运费判断",business:"运费"};
+  const caller={id:"overview/cart",title:"购物车提示",site:{file:"test.py",line:3}};
+  const after={file:"test.py",line:8,revision:3};
+  const item={key:"1",file:"test.py",direct:[direct],possible:[caller,{id:"overview/other",title:"下游"}],
+    touched:3,after,oldText:"99",newText:"129",fact:{label:"阈值变化",summary:"99 → 129",effect:"运费变为 8"},
+    recent:{after,fact:{label:"阈值变化",summary:"119 → 129",effect:"最近一轮"}},
+    skipped:[{title:"固定套餐",why:"这次调用的判断结果不变",site:after}]};
+  const topic={title:"计算运费",key:"1",anchor:direct,items:[item],direct:item.direct,possible:item.possible,structure:[]};
+  const live={items:[item],base:1,revision:3};
+  const flags=changeFlags([topic]);
+  assert.equal(flags.get("overview/fee").caption,"运费判断 · 99 → 129");
+  assert.equal(flags.get("overview/cart").kind,"possible");
+  assert.equal(flags.has("overview/other"),false);
+  assert.equal(changeFlags([topic],false,true).get(direct.id).caption,"119 → 129");
+  const list=renderToStaticMarkup(createElement(instance.exports.ChangeList,{live,full:live,topics:[topic],filter:"round"}));
+  assert.match(list,/99 → 129.*运费变为 8.*涉及 运费.*需复核 购物车提示/);
+  const detail=recent=>renderToStaticMarkup(createElement(instance.exports.ChangeDetail,{live,item,topic,path:[],recent}));
+  assert.match(detail(false),/调用位置.*固定套餐.*这次调用的判断结果不变/);
+  assert.doesNotMatch(detail(true),/99 → 129|固定套餐/);
+});
+
 const web="server/main.ts",cli="cli/start.ts",domain="logic/order.ts",storage="data/cache.ts",demo="fixtures/stress.ts";
 const ref=file=>({file,line:1,endLine:1,revision:2});
 const call=(from,to)=>({kind:"call",label:"invoke",source:ref(from),target:ref(to)});

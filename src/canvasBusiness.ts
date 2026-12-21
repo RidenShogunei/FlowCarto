@@ -235,7 +235,13 @@ export class CanvasBusiness{
     this.watch.sync(rev,selection,this.profile);
     const changes=this.watch.state;
     if(!changes||changes.incomplete||changes.impact?.mode==="wait")return false;
-    const edits=ruleEdits(base,rev.files,rev.id);
+    let edits=ruleEdits(base,rev.files,rev.id);
+    if(!edits&&changes.impact?.mode==="local"&&changes.items.length&&
+       changes.items.every(i=>i.fact?.isolated&&i.fact.before&&i.fact.after&&i.before?.line===i.after?.line)){
+      // Preserve evidence coordinates only for single-line, in-place edits.
+      edits=changes.items.map(i=>({ref:i.after!,title:i.direct[0]?.title??i.fact!.label,
+        previous:i.fact!.before!,condition:i.fact!.after!,oldText:i.oldText,newText:i.newText}));
+    }
     if(!edits)return false;
     if(!edits.length){
       const atlas=businessAtlas(report,base.id,!report.coverage?.complete);

@@ -27,7 +27,14 @@ export interface Rule {
   when?:CallGate;
   direct?:boolean;
 }
+export interface BranchCheck {
+  line:number;endLine:number;action:number;branchEnd?:number;
+  parameter:string;operator:string;value:string;qualified:boolean;effect?:string;
+  requirements?:[number,number][];
+  number?:{line:number;start:number;end:number};
+}
 export interface ProcedureFacts {
+  checks?:BranchCheck[];
   hash:string;
   mask?:string;
   rule?:Rule;

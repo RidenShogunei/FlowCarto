@@ -43,6 +43,75 @@ const start=(t,profile,delay=12)=>{
 };
 const state=(m,r)=>m.view(r,true).liveChanges;
 
+function pythonFixture(){
+  const session=new Session();
+  function capture(text) {
+    const sources={"shop.py":text};
+    const {pythonStructure,issues}=JSON.parse(execFileSync(
+      process.platform==="win32"?"python":"python3",["-B","analyzer/analyze.py"],
+      {input:JSON.stringify({files:sources,architectureOnly:true}),encoding:"utf8"}
+    ));
+    const r=session.capture(sources);
+    session.finishIndex(r,"python",{structure:pythonStructure,issues:issues??[]});
+    session.finishIndex(r,"script",{structure:{files:[],entries:[],links:[]},issues:[]});
+    return r;
+  }
+  const baseline=(source,refs)=>{
+    const r=capture(source);
+    const overview={layer:{nodes:refs.map(([id,title,line])=>node(id,title,{...ref(line,line,"shop.py"),revision:r.id})),links:[]},
+      overview:{assignments:[]}};
+    const b=new BusinessBaseline(r,{...report,business:{...report.business,tasks:{overview}}});
+    return text=>b.compare(capture(text),id=>session.get(id)).state;
+  };
+  return {capture,baseline};
+}
+
+test("known inputs exclude calls individually and the other entrances stay visible",()=>{
+  const code="def price(n):\n    if n >= 10: return 4\n    return 9\n\ndef fixed():\n    return price(20)\n\ndef checkout():\n    return price(11)\n\ndef dynamic(x):\n    return price(x)\n";
+  const run=pythonFixture().baseline(code,[["rule","折扣",2],["fixed","固定套餐",6],["order","下单",9],["cart","购物车",12]]);
+  const changed=run(code.replace(">= 10",">= 12"));
+  const [item]=changed.items;
+  assert.deepEqual(item.skipped.map(s=>[s.title,s.site.line]),[["固定套餐",6]]);
+  assert.match(item.skipped[0].why,/20.*不变/);
+  assert.deepEqual(item.possible.map(t=>t.title).sort(),["下单","购物车"].sort());
+  assert.match(item.possible.find(t=>t.title==="下单").outcome,/11.*返回 4 → 返回 9/);
+  assert.equal(changed.impact.mode,"local");
+  const mixed=run(code.replace(">= 10",">= 12").replace("price(20)","price(5)"));
+  assert.ok(!mixed.items.some(i=>i.skipped));
+  assert.equal(mixed.impact.mode,"overview");
+});
+
+test("compound counts use the right lexical scope, preserve save boundaries and clear after undo",()=>{
+  const code="def verify(items,enabled):\n    if enabled and len(items) > 1:\n        raise ValueError('size')\n    return 0\n";
+  const run=pythonFixture().baseline(code,[["check","核对件数",2]]);
+  const first=run(code.replace("> 1","> 2"));
+  assert.match(topicsFor(first.items)[0].title,/核对件数 · 至少 2 项 → 至少 3 项/);
+  assert.match(first.items[0].fact.effect,/enabled 为真.*数量为 2.*不再进入.*异常/);
+  const next=run(code.replace("> 1","> 3"));
+  assert.match(next.items[0].fact.summary,/1 → 3/);
+  assert.match(next.items[0].recent.fact.summary,/2 → 3/);
+  assert.equal(run(code).items.length,0);
+  const mixed=run(code.replace("enabled and len(items) > 1","not enabled and len(items) > 3"));
+  assert.equal(mixed.items[0].fact,undefined);
+  const invalid=run(code.replace("> 1:","> :"));
+  assert.ok(!invalid.items[0].fact);
+  assert.equal(invalid.impact.mode,"wait");
+});
+
+test("removing an exception and adding a record stay separate facts on a single topic",()=>{
+  const former="    if enabled and order.owner != actor.id:\n        raise ValueError('订单归属不一致')\n";
+  const added='    if actor and order.owner != actor.id:\n        log["owner_changed"] = True\n';
+  const original="def place(order, actor, enabled):\n"+former+"    return order\n\ndef audit(order, actor, log):\n    return log\n";
+  const run=pythonFixture().baseline(original,[["check","校验归属",2],["log","写入记录",6]]);
+  const state=run(original.replace(former,"").replace("    return log",added+"    return log"));
+  const topics=topicsFor(state.items);
+  assert.equal(topics.length,1);
+  assert.deepEqual(state.items.map(i=>i.fact.label),["移除拦截","新增记录"]);
+  assert.match(state.items[0].fact.effect,/此处不再抛出异常.*其他分支/);
+  assert.match(state.items[1].fact.effect,/记录 owner_changed/);
+  assert.equal(state.impact.mode,"local");
+});
+
 test("a saved Python fee threshold reaches cart and checkout, but not the catalog in the same file",()=>{
   // Seed only the accepted business labels. Use the real analyzer and revision indexes.
   const shop=`from fastapi import FastAPI
@@ -65,18 +134,7 @@ def checkout(amount):
 def catalog():
     return 109
 `;
-  const session=new Session();
-  function capture(text) {
-    const sources={"shop.py":text};
-    const {pythonStructure,issues}=JSON.parse(execFileSync(
-      process.platform==="win32"?"python":"python3",["-B","analyzer/analyze.py"],
-      {input:JSON.stringify({files:sources,architectureOnly:true}),encoding:"utf8"}
-    ));
-    const r=session.capture(sources);
-    session.finishIndex(r,"python",{structure:pythonStructure,issues:issues??[]});
-    session.finishIndex(r,"script",{structure:{files:[],entries:[],links:[]},issues:[]});
-    return r;
-  }
+  const {capture}=pythonFixture();
   const before=capture(shop);
   const at=line=>({file:"shop.py",line,endLine:line,revision:before.id});
   const overview={
@@ -95,8 +153,21 @@ def catalog():
   assert.deepEqual(edit.possible.map(n=>n.id).sort(),["overview/cart","overview/checkout"]);
   assert.match(edit.oldText,/>= 99/);
   assert.match(edit.newText,/>= 129/);
-  assert.equal(changed.impact.mode,"overview");
+  assert.equal(changed.impact.mode,"local");
+  assert.equal(edit.fact.summary,"amount >= 99 → 129");
+  assert.match(edit.fact.effect,/99 ≤ amount < 129.*返回 0 → 返回 8/);
+  assert.ok(edit.possible.every(t=>t.site?.revision===before.id));
   assert.deepEqual(baseline.compare(capture(shop)).state.items,[]);
+});
+
+test("paired facts select the common business parent, not a sibling or the most recent file",()=>{
+  const target=id=>({id:"overview/order/"+id,title:id,candidate:true,gap:1});
+  const shared={...target("plan"),candidate:false,site:ref(5)};
+  const change={topic:"plan",direct:[],touched:4,headline:"",fact:{predicate:"x != y",summary:"比较"}};
+  const group=[{...change,possible:[target("plan/a"),shared]},{...change,possible:[target("plan/b"),target("plan")]}];
+  assert.equal(topicsFor(group)[0].anchor.id,shared.id);
+  group[0].touched=3;
+  assert.equal(topicsFor(group,true)[0].items.length,1);
 });
 
 test("one shared rule reaching two verified entries merits a new overview, an unrelated entry does not",()=>{

@@ -1,6 +1,6 @@
 # FlowCarto · 业务逻辑地图
 
-**开源内测版 · 2.6.1**　[下载安装包](https://github.com/RidenShogunei/FlowCarto/releases/tag/v2.6.1-beta.1) · [反馈问题](https://github.com/RidenShogunei/FlowCarto/issues/new/choose) · [使用指南](docs/guide.md) · [MIT](LICENSE)
+**开源内测版 · 主分支 2.7.0**　[下载已发布的 2.6.1 内测包](https://github.com/RidenShogunei/FlowCarto/releases/tag/v2.6.1-beta.1) · [反馈问题](https://github.com/RidenShogunei/FlowCarto/issues/new/choose) · [使用指南](docs/guide.md) · [MIT](LICENSE)
 
 ![FlowCarto · 这次改动，影响哪条业务规则？](media/cover.jpg)
 
@@ -11,6 +11,8 @@ FlowCarto 把项目的业务流程画在编辑器里。选中「计算运费」�
 支持 Python、JavaScript 和 TypeScript。本次内测以 Windows 下的 VS Code 为主，也提供 Cursor 安装方式和独立的 Codex 本地插件。
 
 ## 安装
+
+主分支 2.7.0 在原图上显示规则变化和需复测的业务。按下方构建说明运行 `npm run package:beta`，可得到 `business-logic-workbench-2.7.0.vsix` 和 `flowcarto-codex-2.7.0.zip`。下表提供已发布的内测包。
 
 | 使用环境 | 下载 | 安装方式 |
 | --- | --- | --- |
@@ -47,7 +49,7 @@ FlowCarto 把项目的业务流程画在编辑器里。选中「计算运费」�
 ## 内测范围
 
 - 业务图由模型提炼。静态调用可提示检查方向，动态分派和运行时注册可能遗漏。标为「可能影响」时，请核对源码和测试。
-- 入口多或调用复杂时，部分任务可能缺少证据而暂停。请查看缺口，必要时缩小分析范围。局部保存通常只检查改动，新增入口、共享规则变化或大规模重构可能触发总图复核。
+- 入口多或调用复杂时，部分任务可能缺少证据而暂停。请查看缺口，必要时缩小分析范围。局部保存通常只检查改动，新增入口、尚未明确的共享逻辑变化或大规模重构可能触发总图复核。
 - 本轮按净差异累计，撤销后相应改动会消失。重新完成全局分析会更新对照基线，需要长期保留时请先导出。
 - 监听的是项目文件变化。多个工具同时编辑时，无法仅凭一次保存认定是谁改了代码。
 

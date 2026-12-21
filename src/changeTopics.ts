@@ -65,6 +65,8 @@ export function assignTopics(items:BusinessChange[],hints:Map<string,Hint>){
   const matches=(i:number,j:number)=>{
     const a=items[i],b=items[j],x=all[i],y=all[j];
     if(a.kind==="unavailable"||b.kind==="unavailable")return false;
+    if(a.file===b.file&&a.fact?.predicate&&a.fact.predicate===b.fact?.predicate&&
+      (a.kind==="removed"&&b.kind==="added"||a.kind==="added"&&b.kind==="removed"))return true;
     if(a.attachment||b.attachment)return a.file===b.file;
     if(a.touched!==b.touched&&a.file!==b.file){
       const wired=(from:BusinessChange,to:BusinessChange)=>from.connections?.some(c=>c.target.file===to.file&&
@@ -121,6 +123,13 @@ export function bestTarget(items:BusinessChange[]):ChangeTarget|undefined{
   const direct=deepest(items.flatMap(i=>i.direct));
   if(direct)return direct;
   const possible=items.flatMap(candidates);
+  if(items.length>1&&items[0].fact?.predicate&&items.every(i=>i.fact?.predicate===items[0].fact?.predicate)){
+    // One side may reach the shared parent through a call while the other
+    // cites a neighbouring rule. Never pick just one of the two siblings.
+    const common=deepest(possible.filter(t=>items.every(i=>i.possible.some(p=>
+      p.candidate&&(p.id===t.id||p.id.startsWith(t.id+"/"))))));
+    if(common)return common;
+  }
   const anchors=possible.filter(t=>t.candidate);
   const close=anchors.filter(t=>t.gap!==undefined&&t.gap<=2);
   return deepest(anchors.filter(t=>t.reader))??deepest(close)??deepest(anchors)??
@@ -140,6 +149,22 @@ export function localRuleText(item:BusinessChange){
   return before!==after?{before,after}:undefined;
 }
 
+export function visibleFact(item:BusinessChange,recent=false){
+  return recent&&item.recent?item.recent.fact:item.fact;
+}
+
+export function factSummary(items:BusinessChange[],recent=false){
+  const facts=items.flatMap(i=>visibleFact(i,recent)??[]);
+  if(!facts.length)return;
+  const removed=facts.find(f=>f.label==="移除拦截");
+  const added=facts.find(f=>f.label==="新增记录"&&f.predicate===removed?.predicate);
+  if(removed&&added)return removed.summary.replace("移除拦截 · ","")+" · 移除拦截，另处新增记录";
+  const first=facts[0];
+  const action=first.caption&&items.find(i=>visibleFact(i,recent)===first)?.direct[0]?.title;
+  const title=action?action+" · "+first.caption:first.summary;
+  return title+(facts.length>1?" 等 "+facts.length+" 处变化":"");
+}
+
 export type Topic={
   key:string;title:string;items:BusinessChange[];touched:number;anchor?:ChangeTarget;
   direct:ChangeTarget[];possible:ChangeTarget[];status:string;structure:string[];
@@ -148,6 +173,7 @@ export function topicsFor(items:BusinessChange[],recent=false):Topic[]{
   const latest=Math.max(...items.map(i=>i.touched));
   const buckets=new Map<string,BusinessChange[]>();
   for(const item of items){
+    if(recent&&item.touched!==latest)continue;
     if(!buckets.has(item.topic))buckets.set(item.topic,[]);
     buckets.get(item.topic)!.push(item);
   }
@@ -161,13 +187,14 @@ export function topicsFor(items:BusinessChange[],recent=false):Topic[]{
     const added=group.some(i=>i.explanation?.added||i.kind==="added"&&(
       /^\s*(?:if\b|elif\b|case\b|(?:export )?(?:async )?(?:def|function|class)\s)/m.test(i.newText)));
     const status=group[0].attachment?.external?"辅助评测":direct.length?"直接改动":
-      group.some(i=>i.connections?.length)?"调用变化":added?"新增规则 · 待确认":anchor?"候选位置":
+      group.some(i=>i.connections?.length)?"调用变化":group.some(i=>visibleFact(i,recent))?
+        anchor?"归属待核对":"规则尚未定位":added?"新增规则 · 待确认":anchor?"候选位置":
       group.some(i=>i.kind==="added"&&i.after?.line===1)?"新增文件 · 未关联":"缺少关联依据";
     const ordered=group.slice().sort((a,b)=>b.touched-a.touched||
       Number(b.direct.includes(anchor!)||b.possible.includes(anchor!))-Number(a.direct.includes(anchor!)||a.possible.includes(anchor!)));
     const ai=ordered.find(i=>i.explanation?.title)?.explanation;
-    const title=ai?.title&&group.every(i=>i.headline.endsWith("相关改动")||i.headline.startsWith("待核对"))?
-      ai.title:ordered[0].headline;
+    const title=factSummary(ordered,recent)??(!recent&&ai?.title&&group.every(i=>
+      i.headline.endsWith("相关改动")||i.headline.startsWith("待核对"))?ai.title:ordered[0].headline);
     return {key,title,items:ordered,touched:ordered[0].touched,anchor,direct,possible,status,structure};
-  }).filter(t=>!recent||t.touched===latest).sort((a,b)=>b.touched-a.touched||b.items.length-a.items.length);
+  }).sort((a,b)=>b.touched-a.touched||b.items.length-a.items.length);
 }

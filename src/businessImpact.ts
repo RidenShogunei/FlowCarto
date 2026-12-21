@@ -122,6 +122,13 @@ export function businessImpact(base:Revision,current:Revision,report:ModelReport
       if(oldLength||(owner(delta.before.nodes,p)?.source.line??oldStart)<oldStart)locations.push(p);
     }
   }
+  // Count every range, including unclassified ones, before reusing the map.
+  // Multiple callers of an isolated predicate are an impact, not a new topology.
+  if(!links&&!moves.size&&changed.length&&changed.every(file=>{
+    const rows=state.items.filter(i=>i.file===file);
+    return rows.length>0&&rows.length===ranges(file).length&&rows.every(i=>
+      i.fact?.isolated&&!i.localReason&&!i.clipped&&!i.connections?.length);
+  }))return local("已核对规则变化，入口和已解析调用未变，沿用原图");
   const shared=sharedImpact(delta.before,before,locations,report);
   if(shared>=2)return overview("改动经已解析调用影响 "+shared+" 个入口或业务职责");
   const direct=new Set(state.items.filter(i=>files.has(i.file)).flatMap(item=>item.direct.map(t=>t.id.split("/")[1])));

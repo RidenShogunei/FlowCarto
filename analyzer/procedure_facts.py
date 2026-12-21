@@ -1,6 +1,7 @@
 """Local fingerprints and isolated rule changes. Never execute user code."""
 import ast
 import hashlib
+from itertools import islice
 
 from source_index import children, test_pair
 
@@ -22,8 +23,65 @@ def fingerprint(node):
     return hashlib.sha256(ast.dump(node, include_attributes=False).encode()).hexdigest()[:32]
 
 
+def field_name(node):
+    if isinstance(node, ast.Name):
+        return node.id
+    if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
+        return node.value.id + "." + node.attr
+    if (isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "len"
+            and len(node.args) == 1 and isinstance(node.args[0], ast.Name) and not node.keywords):
+        return node.args[0].id + " 数量"
+
+
+def branch_action(stmt):
+    if isinstance(stmt, ast.Raise):
+        return "抛出异常"
+    if isinstance(stmt, ast.Return):
+        return "返回 " + (literal(stmt.value) or ("表达式结果" if stmt.value else "None"))
+    if isinstance(stmt, ast.Assign) and len(stmt.targets) == 1:
+        target = stmt.targets[0]
+        if (isinstance(target, ast.Subscript) and isinstance(target.value, ast.Name)
+                and isinstance(target.slice, ast.Constant) and isinstance(target.slice.value, str)
+                and target.slice.value.isidentifier() and len(target.slice.value) <= 48):
+            return "记录 " + target.slice.value
+
+
+def branch_checks(fn):
+    """Keep local predicates and the first observable action. Never copy arbitrary expressions."""
+    for branch in (node for stmt in fn.body for node in children(stmt)):
+        if not isinstance(branch, ast.If):
+            continue
+        test, first = branch.test, branch.body[0]
+        conjunction = isinstance(test, ast.BoolOp) and isinstance(test.op, ast.And)
+        for part in test.values if conjunction else [test]:
+            if not isinstance(part, ast.Compare) or len(part.ops) != 1 or type(part.ops[0]) not in OPERATORS:
+                continue
+            name, rhs = field_name(part.left), part.comparators[0]
+            value = literal(rhs) or field_name(rhs)
+            if not name or not value or len(name) + len(value) > 96:
+                continue
+            check = dict(line=branch.lineno, endLine=test.end_lineno, action=first.lineno,
+                         parameter=name, operator=OPERATORS[type(part.ops[0])], value=value,
+                         qualified=conjunction)
+            if conjunction and len(test.values) <= 6 and test.end_lineno == test.lineno:
+                # Only offsets. Read qualifiers from the already visible diff.
+                check["requirements"] = [[n.col_offset, n.end_col_offset] for n in test.values if n is not part]
+            if len(branch.body) == 1 and not branch.orelse:
+                check["branchEnd"] = branch.end_lineno
+            effect = branch_action(first)
+            if effect:
+                check["effect"] = effect
+            if isinstance(rhs, ast.Constant) and type(rhs.value) in (int, float):
+                # Offsets are UTF-8 byte offsets, including in non-ASCII source.
+                check["number"] = dict(line=rhs.lineno, start=rhs.col_offset, end=rhs.end_col_offset)
+            yield check
+
+
 def facts(fn):
     result = {"hash": fingerprint(fn)}
+    checks = list(islice(branch_checks(fn), 32))
+    if checks:
+        result["checks"] = checks
     positional = [*fn.args.posonlyargs, *fn.args.args]
     params = {p.arg for p in [*positional, *fn.args.kwonlyargs]}
     body = fn.body[1:] if ast.get_docstring(fn, clean=False) is not None else fn.body
