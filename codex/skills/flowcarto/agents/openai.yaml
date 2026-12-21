@@ -1,0 +1,4 @@
+interface:
+  display_name: "FlowCarto"
+  short_description: "从多层业务图下钻到代码，查看保存后的规则变化与影响"
+  default_prompt: "用 $flowcarto 打开当前项目的AI 业务图，跟踪业务规则变化并下钻到源码。"

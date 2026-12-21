@@ -1,0 +1,177 @@
+{
+  "name": "business-logic-workbench",
+  "displayName": "FlowCarto · 业务逻辑地图",
+  "description": "【内测】把 Python、JavaScript 和 TypeScript 项目画成业务流程图。保存代码后，查看可能受影响的步骤，点击规则跳到对应源码。",
+  "version": "2.6.1",
+  "publisher": "logic-workbench",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/RidenShogunei/FlowCarto.git"
+  },
+  "type": "module",
+  "private": true,
+  "engines": {
+    "vscode": "^1.100.0"
+  },
+  "categories": [
+    "Visualization",
+    "Other"
+  ],
+  "main": "./dist/extension.cjs",
+  "capabilities": {
+    "virtualWorkspaces": false,
+    "untrustedWorkspaces": {
+      "supported": true
+    }
+  },
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "logicWorkbenchSidebar",
+          "title": "FlowCarto",
+          "icon": "media/workbench.svg"
+        }
+      ]
+    },
+    "views": {
+      "logicWorkbenchSidebar": [
+        {
+          "id": "logicWorkbench.project",
+          "name": "项目逻辑",
+          "type": "webview"
+        }
+      ]
+    },
+    "menus": {
+      "view/title": [
+        {
+          "command": "logicWorkbench.open",
+          "when": "view == logicWorkbench.project",
+          "group": "navigation"
+        },
+        {
+          "command": "logicWorkbench.selectProjectFolder",
+          "when": "view == logicWorkbench.project && workspaceFolderCount > 1"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "logicWorkbench.exportAnalysis",
+        "title": "导出当前分析结果",
+        "category": "FlowCarto"
+      },
+      {
+        "command": "logicWorkbench.clearAnalysisCache",
+        "title": "清除本地分析缓存",
+        "category": "FlowCarto"
+      },
+      {
+        "command": "logicWorkbench.exportScanDiagnostics",
+        "title": "导出扫描诊断",
+        "category": "FlowCarto"
+      },
+      {
+        "command": "logicWorkbench.configureModel",
+        "title": "配置模型 API 或本机 CLI",
+        "category": "FlowCarto"
+      },
+      {
+        "command": "logicWorkbench.clearModel",
+        "title": "清除模型 API 配置",
+        "category": "FlowCarto"
+      },
+      {
+        "command": "logicWorkbench.open",
+        "title": "打开项目逻辑图",
+        "category": "FlowCarto",
+        "icon": "$(open-preview)"
+      },
+      {
+        "command": "logicWorkbench.selectProjectFolder",
+        "title": "选择项目文件夹",
+        "category": "FlowCarto"
+      }
+    ],
+    "configuration": {
+      "title": "FlowCarto",
+      "properties": {
+        "logicWorkbench.analysisRoundBudget": {
+          "type": "integer",
+          "default": 0,
+          "minimum": 0,
+          "scope": "resource",
+          "description": "单次业务分析可请求的模型轮数。达到上限后保存已有证据和草稿。0 按覆盖进展自动决定停止。"
+        },
+        "logicWorkbench.analysisCacheLimitMiB": {
+          "type": "integer",
+          "default": 64,
+          "minimum": 0,
+          "maximum": 128,
+          "scope": "resource",
+          "description": "每个项目的本地缓存上限（MiB），包括源码、完整修订的历史变化、索引和分析进度。空间不足时优先保留当前快照与草稿，0 停用缓存读写。"
+        },
+        "logicWorkbench.pythonPath": {
+          "type": "string",
+          "default": "python",
+          "scope": "machine",
+          "description": "用于本地分析的 Python 3.11+ 命令或可执行文件的绝对路径。"
+        }
+      }
+    }
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "package:codex": "node scripts/package-codex.mjs",
+    "check": "tsc --noEmit --noUnusedLocals --noUnusedParameters && python -B -m unittest discover -s tests -p test_*.py && node --test --test-concurrency=3 tests/*.test.mjs",
+    "vscode:prepublish": "npm run build",
+    "package": "vsce package --no-dependencies --pre-release",
+    "package:beta": "npm run package && python scripts/package_beta.py"
+  },
+  "devDependencies": {
+    "@dagrejs/dagre": "3.1.4",
+    "@types/node": "^22.15.0",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "@types/vscode": "1.100.0",
+    "@vscode/vsce": "4.1.1",
+    "diff": "^8.0.0",
+    "esbuild": "^0.25.0",
+    "jsonc-parser": "3.3.1",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "typescript": "^5.9.0"
+  },
+  "keywords": [
+    "business logic",
+    "code visualization",
+    "impact analysis",
+    "code review",
+    "call graph",
+    "code navigation",
+    "Python",
+    "JavaScript",
+    "TypeScript",
+    "业务逻辑",
+    "源码阅读",
+    "流程图",
+    "代码审查"
+  ],
+  "license": "MIT",
+  "icon": "media/flowcarto.png",
+  "galleryBanner": {
+    "color": "#FFF5E2",
+    "theme": "light"
+  },
+  "overrides": {
+    "@vscode/vsce": {
+      "minimatch": "11.0.19"
+    }
+  },
+  "preview": true,
+  "homepage": "https://github.com/RidenShogunei/FlowCarto#readme",
+  "bugs": {
+    "url": "https://github.com/RidenShogunei/FlowCarto/issues"
+  }
+}

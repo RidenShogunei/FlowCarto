@@ -1,0 +1,20 @@
+{
+  "name": "flowcarto-local",
+  "interface": {
+    "displayName": "FlowCarto"
+  },
+  "plugins": [
+    {
+      "name": "flowcarto",
+      "source": {
+        "source": "local",
+        "path": "./plugins/flowcarto"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Developer Tools"
+    }
+  ]
+}

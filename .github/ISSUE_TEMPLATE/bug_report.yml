@@ -1,0 +1,26 @@
+name: 缺陷报告
+description: 报告工作台扫描、架构图或业务场景的问题
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: 这里是公开的内测反馈区。请用合成样例复现，移除源码、密钥、模型记录、真实数据和个人路径。
+  - type: input
+    id: environment
+    attributes:
+      label: 环境
+      description: 请填写扩展版本、编辑器名称和版本、操作系统和项目语言。
+    validations:
+      required: true
+  - type: textarea
+    id: behavior
+    attributes:
+      label: 复现步骤、实际情况和预期结果
+      description: 请说明点击了什么、当前显示的修订，以及问题前后发生了哪些文件改动。
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: 扫描诊断（可选）
+      description: 请先移除密钥、项目路径、私有源码和个人信息。只粘贴 FlowCarto 的「导出扫描诊断」中的必要片段。

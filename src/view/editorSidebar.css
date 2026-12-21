@@ -1,0 +1,41 @@
+.es-root {
+  height:100%; overflow:auto; font-size:13px;
+  color:var(--vscode-sideBar-foreground,var(--text));
+}
+.es-root header { padding:12px 14px 11px; }
+.es-root header strong, .es-branch, .es-file span, .es-file small {
+  display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+}
+.es-meta, .es-root h2, .es-root nav button, .es-diff, .es-return {
+  display:flex; align-items:center; gap:9px; min-width:0;
+}
+.es-meta { margin-top:5px; color:var(--muted); font-size:12px; font-variant-numeric:tabular-nums; }
+.es-mode { display:flex; align-items:center; gap:5px; flex:none; }
+.es-mode::before { content:""; width:6px; height:6px; border-radius:50%; background:var(--caution); }
+.es-mode[data-live=true]::before { background:var(--changed-wire); }
+.es-root nav,.es-root section { border-top:1px solid var(--rule); padding:7px 0 9px; }
+.es-root h2 { margin:0; padding:3px 14px 6px; font-size:12px; font-weight:600; color:inherit; }
+.es-root h2 span { color:var(--muted); font-weight:400; }
+.es-root nav button, .es-diff {
+  width:100%; min-height:32px; border:0; border-left:2px solid transparent; padding:5px 12px;
+  background:transparent; text-align:left;
+}
+.es-root nav button:hover,.es-diff:hover { background:var(--vscode-list-hoverBackground,var(--surface-raised)); }
+.es-root nav button[aria-current] {
+  color:var(--vscode-list-activeSelectionForeground,var(--accent));
+  background:var(--vscode-list-activeSelectionBackground,var(--accent-well)); border-left-color:currentColor;
+}
+.es-root button:focus-visible { outline-offset:-2px; }
+.es-root svg { fill:none; stroke:currentColor; stroke-width:1.25; stroke-linejoin:round; stroke-linecap:round; }
+.es-root nav small { margin-left:auto; font-size:12px; }
+.es-root p, .es-root summary { color:var(--muted); font-size:12px; padding:0 14px 7px; }
+.es-return { flex-wrap:wrap; gap:0; }
+.es-return button { padding:0 14px 7px; }
+.es-diff { padding-block:6px; }
+.es-diff svg { color:var(--muted); }
+.es-change { flex:none; font-size:12px; color:var(--vscode-gitDecoration-modifiedResourceForeground,var(--accent)); }
+.es-change[data-kind=added] { color:var(--changed-wire); }
+.es-change[data-kind=deleted] { color:var(--removed); }
+.es-file { min-width:0; flex:1; }
+.es-file small { font-size:12px; color:var(--muted); }
+.es-root summary { cursor:pointer; padding-top:6px; color:var(--accent); }

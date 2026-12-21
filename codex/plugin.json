@@ -1,0 +1,22 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "flowcarto",
+  "version": "2.6.1",
+  "description": "【内测】在 Codex 中用 AI 提炼多层业务流程，保存后跟踪规则变化，从业务节点下钻到条件、调用与源码。",
+  "license": "MIT",
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "FlowCarto",
+        "shortDescription": "自选 CLI 或 API，从业务图下钻代码并追踪变化",
+        "logo": "./flowcarto.png",
+        "brandColor": "#103E39",
+        "defaultPrompt": [
+          "用 FlowCarto 打开当前项目的 AI 业务图，查看业务变化并下钻到源码。",
+          "打开 FlowCarto 的模型设置，让我选择本机 CLI 或自定义模型 API。",
+          "用 FlowCarto 查看这次改动可能影响哪些入口，给出调用图、源码位置和复测建议。"
+        ]
+      }
+    }
+  }
+}

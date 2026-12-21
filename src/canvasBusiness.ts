@@ -1,0 +1,368 @@
+import {localChanges,projectRules,ruleEdits,type RuleEdit} from "./canvasRules";
+import {randomUUID} from "node:crypto";
+import {sourceHash,cachedView,type StoredMap} from "./canvasCache";
+import {BusinessRun,carryInputs,type BusinessState} from "./businessRun";
+import {businessAtlas} from "./businessAtlas";
+import {BusinessWatch} from "./businessWatch";
+import {selectedFiles} from "./agentSources";
+import {recordIndex,emptyStructure} from "./liveArchitecture";
+import {setCliWorkspaceTrust} from "./codexCli";
+import type {ModelProfile} from "./modelCompletion";
+import type {ModelReport} from "./model";
+import type {BusinessView} from "./canvasProtocol";
+import type {Revision} from "./session";
+import type {analyzeSnapshot} from "./codexAnalysis";
+import type {scanSources} from "./workspaceSources";
+
+export function canvasRevision(id:number,input:Awaited<ReturnType<typeof scanSources>>,analysis:ReturnType<typeof analyzeSnapshot>,previous?:Revision){
+  const {files,inventory}=input;
+  const touched=[...new Set([...Object.keys(previous?.files??{}),...Object.keys(files)])]
+    .filter(file=>previous&&files[file]!==previous.files[file]);
+  const revision:Revision={id,parent:previous?.id??null,createdAt:Date.now(),status:"ready",files,inventory,
+    changes:touched.map(file=>({file,kind:!Object.hasOwn(files,file)?"deleted":!Object.hasOwn(previous!.files,file)?"added":"edited",ranges:[]}))};
+  const {script,pythonIndex,graph,issues}=analysis;
+  const errors=issues.map(i=>({...i,message:"语法问题"}));
+  revision.indexes={
+    script:recordIndex(revision,{structure:script,issues:errors.filter(e=>!e.file.endsWith(".py"))}),
+    python:recordIndex(revision,{structure:pythonIndex??emptyStructure,issues:errors.filter(e=>e.file.endsWith(".py")),
+      failed:!pythonIndex&&Object.keys(files).some(f=>f.endsWith(".py"))}),
+    http:recordIndex(revision,{structure:{...emptyStructure,links:graph.links.filter(l=>l.kind==="http")},issues:[]})
+  };
+  return revision;
+}
+
+function snapshot({id,createdAt,files,inventory}:Revision){
+  return {id,createdAt,files,inventory};
+}
+const selection={scope:"all" as const,paths:{include:[],exclude:[]}};
+// Keep the first verified map for comparison, even after a newer map replaces
+// the displayed one. Source reads always belong to the displayed map's revision.
+export class CanvasBusiness{
+  private latest?:Revision;
+  private shown?:Revision;
+  private initial?:{revision:Revision;report:ModelReport};
+  private profile?:ModelProfile;
+  private checkpoint?:{revision:Revision;report:ModelReport};
+  private automatic=false;
+  private stamp?:{id:number;hash:string};
+  private draft?:BusinessState;
+  private request?:AbortController;
+  private timer?:NodeJS.Timeout;
+  private watch:BusinessWatch;
+  private state:BusinessView={enabled:false,rounds:0,verified:0,tasks:0};
+  private started?:Revision;
+  private depth=1;
+  private local?:{atlas:NonNullable<BusinessView["atlas"]>;revision:Revision;edits:RuleEdit[]};
+  private running?:Revision;
+  private early?:BusinessView["changes"];
+
+  constructor(private send:(view:BusinessView,source?:Revision["files"])=>void,
+    private connect:()=>ModelProfile,private delay=220,
+    private store?:(data:StoredMap)=>void){
+    this.watch=new BusinessWatch(()=>this.refreshNotes(),delay);
+  }
+  get evidence(){return this.shown?.files;}
+  get baselineFiles(){return this.checkpoint?.revision.files;}
+  get revision(){return this.latest;}
+  get view(){return {...this.state,changes:this.watch.state??this.early,depth:this.depth};}
+  private emit(source?:Revision["files"]){this.send(this.view,source);}
+  private persist(){
+    const base=this.checkpoint,latest=this.latest;
+    if(!this.store||!base||!latest||latest.inventory?.byteLimitReached||latest.inventory?.unavailable.length)return;
+    const progress=this.watch.state?.progress;
+    const review=this.initial&&this.initial.revision.id<base.revision.id&&progress&&progress.done<progress.total
+      ?{baseline:snapshot(this.initial.revision),report:this.initial.report}:undefined;
+    if(this.stamp?.id!==latest.id)this.stamp={id:latest.id,hash:sourceHash(latest.files)};
+    this.store({baseline:snapshot(base.revision),report:base.report,review,
+      draft:this.draft===base.report.business?undefined:this.draft,depth:this.depth,
+      notes:this.watch.savedNotes(),follow:this.automatic,imported:this.state.imported,last:this.stamp});
+  }
+  restored(data:StoredMap,base:Revision,current:Revision,time:number,review?:Revision){
+    const atlas=cachedView(data);
+    this.stamp=data.last;
+    this.checkpoint={revision:base,report:data.report};
+    this.initial=review&&data.review?{revision:review,report:data.review.report}:this.checkpoint;
+    this.started=this.shown=base;
+    this.latest=current;
+    this.depth=data.depth;
+    this.draft=data.draft??data.report.business;
+    this.state={enabled:false,rounds:0,verified:0,tasks:0,restored:true,imported:data.imported,cachedAt:time,atlas};
+    this.metrics(data.report);
+    this.watch.adopt(this.initial.revision,this.initial.report,data.notes);
+    this.automatic=data.follow;
+    if(data.follow){
+      try{
+        this.profile=this.connect();
+        setCliWorkspaceTrust(()=>!!this.profile);
+        this.state.enabled=true;
+      }catch{this.state.error="业务图已恢复，请检查模型设置后恢复智能更新。";}
+    }
+    const unchanged=current.id===data.last.id;
+    if(unchanged){
+      // Resume missing notes only. Never start a graph rebuild on reopen.
+      this.follow();
+    }else{
+      this.sync(false);
+      this.persist();
+    }
+    this.emit(this.evidence);
+  }
+  cacheStatus(error?:string,time?:number){
+    this.state.cacheError=error;
+    if(time||!error)this.state.cachedAt=time;
+    this.emit();
+  }
+  clear(){
+    this.stopBuild();
+    this.watch.cancel();
+    this.watch=new BusinessWatch(()=>this.refreshNotes(),this.delay);
+    this.automatic=false;
+    this.stamp=undefined;
+    this.profile=this.checkpoint=this.shown=this.draft=this.initial=this.started=this.local=this.early=undefined;
+    this.depth=1;
+    this.state={enabled:false,rounds:0,verified:0,tasks:0};
+    this.emit({});
+  }
+  private refreshNotes(){
+    const local=this.local;
+    if(local&&this.latest===local.revision&&this.watch.state?.revision===local.revision.id)
+      this.state.atlas=projectRules(local.atlas,local.revision.id,local.edits,this.watch.state);
+    this.emit();
+    this.persist();
+  }
+  retryNotes(){
+    if(!this.profile||!this.latest||this.watch.state?.status!=="failed")return;
+    this.watch.sync(this.latest,selection,this.profile);
+    this.emit();
+  }
+  private metrics(report:ModelReport){
+    const coverage=report.coverage,analysis=coverage?.analysis;
+    this.state.verified=analysis?.verifiedPaths??0;
+    this.state.tasks=analysis?.paths??0;
+    this.state.files=coverage?.scopeRead;
+    this.state.total=coverage?.scopeFiles;
+    this.state.deferred=report.business?.deferred?.length;
+    this.state.gaps=analysis?.gaps.map(g=>g.module+" · "+g.reason);
+  }
+  private display(rev:Revision,report:ModelReport,partial:boolean){
+    const atlas=businessAtlas(report,rev.id,partial);
+    if(!atlas)return;
+    const changed=this.shown!==rev;
+    this.metrics(report);
+    this.state.atlas=atlas;
+    this.state.previousModel=false;
+    this.state.localBase=undefined;
+    this.local=undefined;
+    this.shown=rev;
+    this.emit(changed?rev.files:undefined);
+  }
+  // Called before the expensive cross-file index. Never publish prior calls as
+  // current. A fast snapshot is replaced atomically when indexing finishes.
+  preview(files:Revision["files"],id:number):BusinessView|undefined{
+    const base=this.initial?.revision??this.started;
+    if(!base||!this.profile||this.state.previousModel)return;
+    const edits=ruleEdits(base,files,id);
+    if(!edits)return;
+    const report=this.initial?.report;
+    const atlas=report&&businessAtlas(report,base.id,!report.coverage?.complete);
+    return {...this.view,...(!this.request&&{rounds:0,retries:0}),changes:localChanges(base.id,id,edits),
+      atlas:atlas&&projectRules(atlas,id,edits),localBase:edits.length?base.id:undefined};
+  }
+  private stopBuild(){
+    clearTimeout(this.timer);
+    this.timer=undefined;
+    this.request?.abort();
+    this.request=undefined;
+    this.running=undefined;
+    this.state.busy=undefined;
+  }
+  pause(explicit=true){
+    if(explicit)this.automatic=false;
+    this.stopBuild();
+    this.profile=undefined;
+    this.watch.cancel();
+    this.state.enabled=false;
+    this.persist();
+    this.emit();
+  }
+  modelChanged(){
+    this.pause();
+    this.stamp=undefined;
+    this.draft=undefined;
+    this.checkpoint=undefined;
+    this.initial=undefined;
+    this.started=undefined;
+    this.early=undefined;
+    this.local=undefined;
+    this.depth=1;
+    this.watch=new BusinessWatch(()=>this.refreshNotes(),this.delay);
+    this.state={enabled:false,rounds:0,verified:0,tasks:0,atlas:this.state.atlas,previousModel:!!this.state.atlas};
+    this.emit();
+  }
+  enable(expand?:"next"|"all"|"review"){
+    if(this.state.enabled&&this.request)return;
+    try{
+      this.profile=this.connect();
+      this.automatic=true;
+      if(expand&&expand!=="review")this.depth=expand==="all"?7:Math.min(7,this.depth+1);
+      setCliWorkspaceTrust(()=>!!this.profile);
+      this.state.enabled=true;
+      this.state.error=undefined;
+      if(!this.initial)this.started=this.latest;
+      const pending=this.checkpoint?.report.coverage?.analysis?.remainingTasks;
+      this.sync(!!expand||!this.initial||!!pending&&!this.state.imported);
+      this.persist();
+    }catch(error){this.fail(error);}
+  }
+  private fail(error:unknown){
+    this.state.error=error instanceof Error?error.message.slice(0,300):"模型连接失败";
+    this.pause(false);
+  }
+  update(revision:Revision){
+    this.latest=revision;
+    if(this.started&&!this.initial){
+      const edits=ruleEdits(this.started,revision.files,revision.id);
+      this.early=edits?.length?localChanges(this.started.id,revision.id,edits):undefined;
+    }
+    if(this.running&&this.running!==this.started&&this.running!==revision)this.stopBuild();
+    this.sync(false);
+    this.persist();
+  }
+  private follow(){
+    const initial=this.initial,rev=this.latest;
+    if(!initial||!rev)return false;
+    const {revision:base,report}=initial;
+    this.watch.sync(rev,selection,this.profile);
+    const changes=this.watch.state;
+    if(!changes||changes.incomplete||changes.impact?.mode==="wait")return false;
+    const edits=ruleEdits(base,rev.files,rev.id);
+    if(!edits)return false;
+    if(!edits.length){
+      const atlas=businessAtlas(report,base.id,!report.coverage?.complete);
+      if(!atlas)return false;
+      const changed=this.shown!==rev;
+      this.metrics(report);
+      this.local=undefined;
+      this.state.localBase=undefined;
+      this.state.previousModel=false;
+      this.state.atlas=projectRules(atlas,rev.id,[]);
+      this.shown=rev;
+      if(!this.request&&rev!==base)this.state.rounds=this.state.retries=0;
+      this.emit(changed?rev.files:undefined);
+      return true;
+    }
+    if(changes.index!=="ready"||
+       changes.items.some(i=>i.localReason||i.clipped||i.connections?.length))return false;
+    const atlas=businessAtlas(report,base.id,!report.coverage?.complete);
+    if(!atlas)return false;
+    this.metrics(report);
+    this.local={atlas,revision:rev,edits};
+    this.state.localBase=base.id;
+    this.state.previousModel=false;
+    this.state.atlas=projectRules(atlas,rev.id,edits,changes);
+    const changed=this.shown!==rev;
+    this.shown=rev;
+    if(!this.request)this.state.rounds=this.state.retries=0;
+    this.emit(changed?rev.files:undefined);
+    return true;
+  }
+  private sync(explicit:boolean){
+    const rev=this.latest;
+    if(!rev)return;
+    const followed=this.follow();
+    if(!followed)this.local=undefined;
+    else if(this.initial&&this.checkpoint?.revision!==this.initial.revision){
+      this.checkpoint=this.initial;
+      this.draft=this.initial.report.business;
+    }
+    if(!this.profile||this.request)return;
+    const changes=this.watch.state;
+    const ruleChanged=changes?.items.some(item=>item.direct.length&&!item.localReason);
+    if(!explicit&&this.initial&&(this.state.imported||followed||changes?.impact?.mode==="wait"||
+       (!ruleChanged&&changes?.impact?.mode!=="overview"&&
+         (this.shown===this.initial.revision||!changes?.items.length)))){
+      this.stopBuild();
+      return;
+    }
+    if(this.timer&&!explicit)return;
+    clearTimeout(this.timer);
+    this.state.busy=explicit?"正在整理源码依据":"已保存，等待核对新修订";
+    this.emit();
+    this.timer=setTimeout(()=>{this.timer=undefined;void this.build(explicit).catch(e=>this.fail(e));},explicit?0:this.delay*2);
+  }
+  private async build(explicit:boolean){
+    const requested=this.latest,profile=this.profile;
+    if(!profile||!requested||this.request)return;
+    // Expanding after an undo must enrich the original map too. Otherwise a
+    // subsequent local edit would project onto the shallower, pre-undo graph.
+    const base=this.initial?.revision;
+    const rev=base&&explicit&&ruleEdits(base,requested.files,requested.id)?.length===0&&
+      JSON.stringify(base.inventory)===JSON.stringify(requested.inventory)?base:requested;
+    const selected=[...selectedFiles(rev,selection.scope,selection.paths)];
+    if(!selected.length)throw Error("没有可分析的源码。");
+    const cancel=this.request=new AbortController();
+    this.running=rev;
+    const scope={...selection.paths,group:selection.scope,extended:[],projectFiles:selected.length,files:selected.length};
+    const previousDraft=this.draft;
+    const run=new BusinessRun(rev,selected,randomUUID(),scope,explicit&&this.draft?
+      {...this.draft,stalled:undefined}:this.draft,this.depth);
+    const delta=this.watch.state;
+    if(!explicit&&base&&this.initial?.report.business&&delta?.impact?.mode==="local"&&
+      delta.revision===rev.id&&delta.items.length&&delta.items.every(item=>
+        item.kind==="edited"&&!item.clipped&&!item.localReason&&!item.connections?.length&&
+        item.before&&item.after&&item.before.line===item.after.line&&item.before.endLine===item.after.endLine&&
+        item.direct.some(target=>target.id.split("/").length>2))){
+      run.reuseParent(base,this.initial.report.business);
+    }
+    let last="",previous=-1;
+    const current=()=>this.request===cancel;
+    const publish=(report:ModelReport,final=false)=>{
+      if(!current())return;
+      this.draft=carryInputs(run.snapshot(),previousDraft);
+      this.metrics(report);
+      if(!report.project||!final&&previous===this.state.verified){this.emit();return;}
+      previous=this.state.verified;
+      // A saved report and its evidence always refer to exactly the same revision.
+      if(this.latest===rev||this.initial?.revision===rev||!this.initial){
+        this.checkpoint={revision:rev,report};
+        this.state.imported=undefined;
+        if(final)this.draft=report.business;
+        this.persist();
+      }
+      // Grow the baseline from the first accepted overview. Re-resolve changes
+      // against each new branch, even if a save overtook the original request.
+      if(!this.initial||this.initial.revision===rev){
+        this.early=undefined;
+        this.initial={revision:rev,report};
+        this.watch.refine(rev,report);
+        if(!this.follow()&&(!this.shown||this.shown===rev||this.state.previousModel))
+          this.display(rev,report,!report.coverage?.complete);
+      }else if(this.latest===rev)this.display(rev,report,!report.coverage?.complete);
+    };
+    try{
+      this.state.rounds=0;
+      this.state.retries=0;
+      const result=await run.run(profile,cancel.signal,event=>{
+        if(event.phase==="generating"&&event.message&&last!==event.message){
+          last=event.message;this.state.busy=last;this.emit();
+        }
+      },report=>publish(report),d=>{
+        this.state.rounds=d.rounds??0;
+        this.state.retries=d.retryCount;
+      },0);
+      if(!current())return;
+      const report=result.report;
+      if(!report.project)throw Error(report.coverage?.analysis?.gaps[0]?.reason??"尚未得到可核对的业务图");
+      this.state.busy=undefined;
+      publish(report,true);
+      this.request=undefined;
+      this.running=undefined;
+      if(this.latest!==requested)this.sync(false);
+      this.emit();
+    }catch(error){
+      if(!current())return;
+      if(run.snapshot().tasks.overview)this.draft=carryInputs(run.snapshot(),previousDraft);
+      this.fail(error);
+    }
+  }
+}

@@ -1,0 +1,31 @@
+:root {
+  --paper: var(--vscode-editor-background, #1e1e1e);
+  --surface: var(--vscode-editorWidget-background, #252526);
+  --surface-raised: var(--vscode-list-hoverBackground, #303033);
+  --ink: var(--vscode-editor-foreground, #ddd);
+  --text: var(--vscode-foreground, #ccc);
+  --muted: var(--vscode-descriptionForeground, #a0a0a5);
+  --rule: var(--vscode-contrastBorder, var(--vscode-widget-border, color-mix(in srgb, var(--ink) 15%, transparent)));
+  --strong-rule: var(--vscode-contrastBorder, color-mix(in srgb, var(--muted) 48%, transparent));
+  --accent: var(--vscode-textLink-foreground, #75bdff);
+  --accent-hi: var(--vscode-textLink-activeForeground, var(--accent));
+  --accent-text: var(--vscode-button-foreground, #fff);
+  --accent-well: color-mix(in srgb, var(--accent) 13%, var(--surface));
+  --changed-wire: var(--vscode-gitDecoration-addedResourceForeground, #81b88b);
+  --changed-well: color-mix(in srgb, var(--changed-wire) 12%, var(--surface));
+  --removed: var(--vscode-errorForeground, #f48771);
+  --caution: var(--vscode-editorWarning-foreground, #cca700);
+  --caution-well: color-mix(in srgb, var(--caution) 11%, var(--surface));
+  --shadow: var(--vscode-widget-shadow, #0005);
+  --ui: var(--vscode-font-family, "Segoe UI", "Microsoft YaHei UI", sans-serif);
+  --code: var(--vscode-editor-font-family, Consolas, "Microsoft YaHei UI", monospace);
+  --text-xs: 0.75rem;
+  --text-sm: 0.875rem;
+  --s-xs: 8px;
+  --s-xl: 32px;
+  --radius: 5px;
+  --control-height: 30px;
+  --focus: 2px solid var(--vscode-focusBorder, var(--accent));
+}
+.vscode-light, .vscode-high-contrast-light { color-scheme: light; }
+.vscode-dark, .vscode-high-contrast { color-scheme: dark; }

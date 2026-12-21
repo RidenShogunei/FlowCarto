@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="512" height="512">
+  <title>FlowCarto</title>
+  <rect x="2" y="2" width="124" height="124" rx="29" fill="#103e39"/>
+  <path d="M16 34 48 20 80 32 112 18V94L80 108 48 96 16 110Z" fill="#fff4d9"/>
+  <path d="M48 20 80 32V108L48 96Z" fill="#afccba"/>
+  <path d="M30 86 58 58H80L101 37M68 58 96 86" stroke="#e7421c" fill="none" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+  <g fill="#fff4d9" stroke="#103e39" stroke-width="5">
+    <circle cx="30" cy="86" r="7.5"/>
+    <circle cx="101" cy="37" r="7.5"/>
+    <circle cx="96" cy="86" r="7.5"/>
+  </g>
+  <circle cx="68" cy="58" r="12" fill="#e7421c" stroke="#fff4d9" stroke-width="4"/>
+</svg>

@@ -1,0 +1,6 @@
+{
+  "name": "flowcarto-checkout",
+  "private": true,
+  "type": "module",
+  "main": "demo.js"
+}
