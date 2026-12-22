@@ -39,21 +39,29 @@ export class CanvasIndex {
   private syntax: LocalCache<Trees>;
   private dirty = false;
   private scriptTiming?: IndexStats["scriptTiming"];
+  private bookFault?: string;
+  private syntaxFault?: string;
   error?: string;
   constructor(
     key: string,
     notify: (message?: string) => void,
     dir = join(homedir(), ".flowcarto", "codex", "indexes"),
   ) {
-    const fault = (message?: string) => {
-      if (message) {
-        this.error = message;
-        notify(message);
-      }
+    const relay = () => {
+      const combined = [this.bookFault, this.syntaxFault].filter(Boolean).join(" ");
+      if ((combined || undefined) === this.error) return;
+      this.error = combined || undefined;
+      notify(this.error);
+    };
+    const fault = (slot: "book" | "syntax") => (message?: string) => {
+      if (message) this.dirty = true;
+      if (slot === "book") this.bookFault = message;
+      else this.syntaxFault = message;
+      relay();
     };
     this.store = new LocalCache(
       key,
-      fault,
+      fault("book"),
       dir,
       (data) => {
         if (data.version !== version || !Array.isArray(data.scripts) || !Array.isArray(data.python)) throw Error();
@@ -62,7 +70,7 @@ export class CanvasIndex {
     );
     this.syntax = new LocalCache(
       key,
-      fault,
+      fault("syntax"),
       join(dir, "syntax"),
       (data) => {
         if (data.version !== version || !data.script || !data.python) throw Error();
@@ -203,6 +211,8 @@ export class CanvasIndex {
     await Promise.all([this.store.clear(), this.syntax.clear()]);
     this.trees = undefined;
     this.book = blank();
+    this.bookFault = undefined;
+    this.syntaxFault = undefined;
     this.error = undefined;
     this.dirty = false;
   }

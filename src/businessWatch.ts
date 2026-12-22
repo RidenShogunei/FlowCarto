@@ -1,3 +1,4 @@
+import { checkedJudgments } from "./businessJudgment";
 import { ReviewClock, type ReviewPhase, type ReviewTiming } from "./reviewClock";
 import type { ScanDiagnostics, ScanEvent } from "./scanDiagnostics";
 import { projectPatch, validatePatch } from "./businessPatch";
@@ -30,7 +31,8 @@ function safeText(v: unknown) {
 }
 
 function validated(q: LocalQuestion, value: Explanation): Explanation {
-  const { candidates } = JSON.parse(q.input) as { candidates: { id: string; title: string }[] };
+  const input = JSON.parse(q.input);
+  const candidates: { id: string; title: string }[] = input.candidates;
   const match = candidates.find((t) => t.id === value.parent);
   const title = safeText(value.title);
   const patch = value.added === true && title && title.length <= 42 ? validatePatch(q, value.patch) : undefined;
@@ -39,6 +41,7 @@ function validated(q: LocalQuestion, value: Explanation): Explanation {
     risk: safeText(value.risk),
     title: title && title.length <= 42 ? title : undefined,
     patch,
+    judgments: checkedJudgments(input, value.judgments),
     parent: match?.id,
     parentTitle: match?.title,
     added: value.added === true,
@@ -70,10 +73,11 @@ async function explain(
             "sampled 或 omittedCredentialLines 表示只提供了部分源码，不要推断省略处的行为。auxiliary 为 evaluation 时仅说明评测覆盖的业务与接入位置，不视为生产逻辑改变。",
             "若有 previousDeclarations，结合原常量声明说明变更前后的数值和边界，不能确认作用域时注明。检查同一判断中的其他分支，避免遗漏例外。",
             "标题写业务变化，避免函数和文件名。多处属于同一业务时使用相同标题。新增用户可感知的规则才标 added。缺少直接依据时，可从当前项 candidates 中选择最可能的所属业务 id 作为 parent，证据不足填空字符串。",
+            "若有 review，逐个判断，不要根据同文件、调用存在或名称相似就认定影响。role=step 仅在差异确属该步骤时选择至多一个 step。role=effect 在能指出具体触发条件和行为差异时选 conditional，能说明为什么不受影响时选 excluded。证据不足省略。line 指 after 内支撑结论的行号，从 1 开始，删除时用 before。不得编造运行时条件。",
             "如果有 graph，判断是否新增以前没有的业务行为。即使在原函数里，只要引入新的触发条件和处理结果，也要设置 added=true 并提出 patch。单纯调参、移除、重命名、格式变化不新增节点。不要重复为同一功能的定义和调用建节点。",
             "patch.anchor 必须选择 graph.anchors 中最贴切的 id。旧子规则含义不符时选父业务，不要按距离强行归入相邻规则。when 写明触发条件。steps 按业务顺序写 1 至 6 步，每步 line 必须是该条 after 数组从 1 起的真实行号，指向支撑这一步的代码。使用业务语言，区分判断和产生的结果。",
             "impacts 只从 graph.downstream 中选择 from 与所选 anchor 的 root 相同、确有影响可能的 id，优先直接下游，逐项说明具体影响和原因。没有则填 []。没有可靠接入位置时省略 patch，只给说明。禁止编造编号、调用或实际执行结果。",
-            '仅返回 {"items":[{"id":"输入的编号","title":"简短业务名称","what":"条件与行为的具体变化","risk":"可能影响及理由或不确定性","parent":"","added":true,"patch":{"anchor":"原图节点id","when":"触发条件","steps":[{"title":"业务动作","detail":"具体逻辑","line":1}],"impacts":[{"id":"下游id","reason":"可能改变的行为及原因"}]}}]}。每条输入各给一项。',
+            '仅返回 {"items":[{"id":"输入的编号","title":"简短业务名称","what":"条件与行为的具体变化","risk":"可能影响及理由或不确定性","parent":"","judgments":[{"id":"review 内编号","status":"step 或 conditional 或 excluded","when":"条件影响必填","reason":"依据及业务后果","line":1}],"added":true,"patch":{"anchor":"原图节点id","when":"触发条件","steps":[{"title":"业务动作","detail":"具体逻辑","line":1}],"impacts":[{"id":"下游id","reason":"可能改变的行为及原因"}]}}]}。每条输入各给一项。',
           ].join("\n"),
         },
         { role: "user", content: JSON.stringify(questions.map((q) => ({ id: q.key, ...JSON.parse(q.input) }))) },
@@ -380,6 +384,14 @@ export class BusinessWatch {
       const incoming = graph.compare(revision, this.history, round, this.raw);
       this.overview = round ? graph.compare(revision, this.history, undefined, this.raw) : undefined;
       const full = this.overview ?? incoming;
+      // Carry forward 4.0 explanations for unchanged edits without inferring new decisions.
+      for (const batch of this.overview ? [incoming, this.overview] : [incoming]) {
+        for (const q of batch.questions) {
+          if (!q.legacyHash || this.memo.has(q.hash)) continue;
+          const old = this.memo.get(q.legacyHash);
+          if (old) this.memo.set(q.hash, validated(q, { ...old, judgments: undefined }));
+        }
+      }
       this.diagnostics?.record({
         stage: "business-diff",
         outcome: incoming.state.index === "ready" ? "ready" : "partial",

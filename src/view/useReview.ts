@@ -92,6 +92,6 @@ export function useReview(items: BusinessChange[]) {
     error,
     focus,
     onFocus,
-    markAll: () => update(items.filter(unread).map((i) => entry(i, "seen"))),
+    markAll: (list = items) => update(list.filter(unread).map((i) => entry(i, "seen"))),
   };
 }

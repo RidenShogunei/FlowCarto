@@ -279,3 +279,21 @@ test("a single visible edge retains every call site and distinct condition", () 
   assert.equal(view.layer.edges[0].evidence.filter((r) => r.file === "a.py").length, 3);
   assert.equal(layer.edges[0].evidence.length, 1);
 });
+
+test("a long module chain folds into a readable desktop and keeps every connection", () => {
+  const nodes = Array.from({ length: 12 }, (_, i) => ({ id: String(i), title: "服务 " + i, evidence: [] }));
+  const edges = nodes.slice(1).map((_, i) => ({ from: i, to: i + 1, label: "下一项" }));
+  edges.push({ from: 0, to: 6, label: "审阅" }, { from: 2, to: 10, label: "校验" });
+  const layer = { business: true, architecture: {}, nodes, edges };
+  const layout = lib.exports.logicLayout(layer, 1032, true, 448);
+  assert.equal(layout.wires.length, edges.length);
+  assert.equal(layout.nodes.length, 12);
+  assert.ok(layout.width <= 1032 && layout.height <= 448);
+  assert.ok(layout.nodes.every((n) => n.w >= 166 && n.h >= 84));
+  assert.deepEqual(lib.exports.logicLayout(layer, 1032, true, 448), layout);
+  for (const w of layout.wires) {
+    assert.ok(w.x >= 0 && w.y >= 0 && w.x <= layout.width && w.y <= layout.height);
+    assert.ok(!w.path.includes("NaN"));
+    for (const n of layout.nodes) assert.ok(Math.abs(w.x - n.x) >= n.w / 2 || Math.abs(w.y - n.y) >= n.h / 2);
+  }
+});

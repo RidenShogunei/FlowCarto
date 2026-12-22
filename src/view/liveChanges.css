@@ -265,28 +265,6 @@
     font-size: 11px;
   }
 }
-.pl-root .pl-block[data-changed="true"] .pl-action {
-  box-shadow: inset 3px 0 var(--changed-wire);
-}
-.pl-root .pl-block[data-impact="true"] {
-  box-shadow: inset 3px 0 var(--lc-risk);
-}
-.pl-root .pl-block[data-impact="true"] .pl-action {
-  box-shadow: inset 3px 0 var(--lc-risk);
-}
-.pl-root .pl-block[data-impact="true"] em {
-  color: var(--lc-risk);
-}
-.pl-root .pl-block[data-changed="true"] .pl-node-cap > svg:last-child {
-  visibility: hidden;
-}
-.pl-root .pl-block[data-changed="true"] .pl-action em {
-  top: 9px;
-  right: 9px;
-  line-height: 1.25;
-  font-size: 11px;
-  background: transparent;
-}
 .pl-root .pl-canvas .lc-detail {
   max-height: 40vh;
   padding: 12px 15px;

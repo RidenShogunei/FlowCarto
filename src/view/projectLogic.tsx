@@ -1258,7 +1258,7 @@ export function ProjectLogic({ data, model, live, send, configure }: Props) {
                       : "这份结果只包含流程。重新分析可生成项目架构。"}
                 </div>
               )}
-              {tracking && (
+              {tracking && (!parent || filtered) && (
                 <LayerNotice
                   summary={summary}
                   filtered={filtered?.title}
@@ -1308,6 +1308,8 @@ export function ProjectLogic({ data, model, live, send, configure }: Props) {
                   ) : (
                     <LogicPlot
                       key={key}
+                      projectLayer={atlas.layers.project}
+                      reviewParent={parent}
                       design={design}
                       evidenceReport={model?.evidenceReport}
                       changes={tracking}

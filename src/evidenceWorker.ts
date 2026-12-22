@@ -19,6 +19,7 @@ import type { ModelScopeSelection, SourceRef } from "./model";
 export const composeName = /^(?:docker-)?compose(?:\.[\w-]+)*\.ya?ml$/i;
 const digest = (s: string) => createHash("sha256").update(s).digest("hex");
 const unavailable = "可选 Python 分析器不可用，继续使用本地索引";
+// The fingerprint follows the implementation of the evidence producers, independently of the UI release.
 const version = "4.0.0/dispatch-1/pycg-1.0.0/yaml-6.0.3/ts-5.9.3";
 
 async function configurations(root: string) {

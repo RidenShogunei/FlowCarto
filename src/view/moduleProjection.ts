@@ -1,3 +1,4 @@
+import { localRows } from "./changeScope";
 import { distinctSites } from "../flowEvidence";
 import type { BusinessChanges } from "../businessChanges";
 import { applyDesign, type Capability, type Design } from "../designRules";
@@ -197,7 +198,7 @@ export function moduleProjection(layer: LogicLayer, design: Design, changes?: Bu
     alternatives.push([{ wire, original: -1 }]);
     wires.push(-1);
   }
-  const items = nodes.map((_, i) => changes?.items.filter((c) => files[i].includes(c.file)) ?? []);
+  const items = nodes.map((node) => (changes ? localRows(node, changes) : []));
   const paths = layer.architecture!.paths.flatMap((p) => {
     const ids = p.nodes.map((id) => at(layer.nodes.findIndex((n) => n.id === id)));
     const sequence = ids.filter((x, i): x is number => x !== undefined && x >= 0 && (!i || x !== ids[i - 1]));

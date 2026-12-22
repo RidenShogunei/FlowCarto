@@ -232,6 +232,9 @@ export class BusinessEvidence {
         ]).slice(0, 18))
           weight(ref, 125);
       }
+    // Reserve real entry lines before spending the overview budget on neighbours.
+    // Local drill-downs retain their own focus. Keep historical fingerprints intact.
+    const entriesFirst = new Set(!local && !legacy ? this.facts.entries.map((e) => location(e.source)) : []);
     const byFile: Pick[][] = [];
     for (const [file, lines] of this.content) {
       const isCode = sourceFile.test(file),
@@ -282,7 +285,7 @@ export class BusinessEvidence {
           if (local && bonus && deciding.test(raw)) score += 9;
           if (this.interactive && local && bonus && /(?:\|\||&&|\bor\b|\band\b)/.test(raw)) score += 12;
         }
-        if (!bonus && score === 0) continue;
+        if (!bonus && score === 0 && !entriesFirst.has(key)) continue;
         const text = raw.length > 235 ? raw.slice(0, 232) + "…" : raw;
         picks.push({ file, line, score: bonus + score, text });
       }
@@ -334,7 +337,13 @@ export class BusinessEvidence {
           p.score += 32;
       }
     }
-    ranked.sort((a, b) => b.score - a.score || a.line - b.line || a.file.localeCompare(b.file));
+    ranked.sort(
+      (a, b) =>
+        Number(entriesFirst.has(location(b))) - Number(entriesFirst.has(location(a))) ||
+        b.score - a.score ||
+        a.line - b.line ||
+        a.file.localeCompare(b.file),
+    );
     const chosen = new Map<string, Pick[]>(),
       refs = new Map<string, SourceRef>();
     for (const p of ranked) {

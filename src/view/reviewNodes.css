@@ -1,76 +1,72 @@
 .review-graph {
-  flex: 1;
+  flex: 1 1 0;
   display: flex;
   flex-direction: column;
-  gap: 6px;
   min-width: 0;
   min-height: 0;
   overflow: auto;
+  gap: 8px;
+  --rv-unread: #5b93e8;
+  --rv-again: #ff9a5c;
+  --rv-todo: var(--caution);
 }
-.review-graph [data-review="seen"],
-.review-graph [data-review="confirmed"] {
-  --changed-wire: #91b3d9;
+.vscode-light .review-graph,
+.vscode-high-contrast-light .review-graph {
+  --rv-unread: #2563c9;
+  --rv-again: #b4501a;
+  --rv-todo: #8a6a00;
 }
-.review-graph [data-review="visited"],
-.review-graph [data-review="partial"] {
-  --changed-wire: #73ccdc;
+.review-graph [data-review] {
+  --rv-tone: var(--muted);
+  --changed-wire: var(--rv-tone);
 }
-.review-graph [data-review="again"] {
-  --changed-wire: #ffaf63;
+.review-graph [data-review="new"] {
+  --rv-tone: var(--rv-unread);
+}
+.review-graph :is([data-review="visited"], [data-review="partial"]) {
+  --rv-tone: color-mix(in srgb, var(--rv-unread) 55%, var(--muted));
 }
 .review-graph [data-review="todo"] {
-  --changed-wire: var(--caution);
+  --rv-tone: var(--rv-todo);
 }
-.review-graph .pl-block[data-review] {
-  background: var(--changed-wire);
-  box-shadow: 0 0 9px color-mix(in srgb, var(--changed-wire) 18%, transparent);
+.review-graph [data-review="again"] {
+  --rv-tone: var(--rv-again);
 }
-.review-graph .pl-block:is([data-review="seen"], [data-review="confirmed"]) {
-  background: color-mix(in srgb, var(--changed-wire) 52%, var(--surface));
-  box-shadow: none;
+/* Read and confirmed nodes lose the bar; only the badge stays. */
+.review-graph :is([data-review="seen"], [data-review="confirmed"]) {
+  --changed-wire: transparent;
 }
 .review-graph .pl-block[data-review] .pl-action em {
-  color: var(--changed-wire);
-  top: 7px;
-  right: 8px;
-  font: 500 11px/1.35 var(--mono);
-  background: var(--surface);
-  padding-inline: 2px;
+  color: var(--rv-tone);
 }
-.review-graph .pl-block[data-review] .pl-node-cap > svg:last-child {
-  visibility: hidden;
+.review-graph .pl-block[data-todo]:not([data-review="todo"]) .pl-action em::before {
+  content: "● ";
+  color: var(--rv-todo);
 }
 .review-graph [data-review-dim="true"]:not(:hover, :focus-within, [data-active="true"]) {
   opacity: 0.32;
 }
-.review-graph .pl-block[data-review]:is([data-active="true"], :focus-within) {
-  outline: 2px solid var(--ink);
-  outline-offset: 3px;
-}
-.review-graph .pl-block[data-todo]:not([data-review="todo"]) .pl-action em:before {
-  content: "● ";
-  color: var(--caution);
-}
 .review-graph .rv-meter {
   position: absolute;
-  bottom: 3px;
-  left: 10px;
-  right: 10px;
+  inset: auto 10px 2px;
+  height: 2px;
+  border-radius: 2px;
   background: var(--strong-rule);
-  height: 3px;
-  border-radius: 3px;
   overflow: hidden;
 }
 .review-graph .rv-meter i {
   display: block;
-  background: var(--changed-wire);
   height: 100%;
+  background: var(--rv-tone);
 }
 .review-graph .br-node[data-review] b {
-  color: var(--changed-wire);
+  color: var(--rv-tone);
 }
 .review-graph .am {
-  min-height: 260px;
+  min-height: 270px;
+}
+.review-graph .am:has(.am-detail:not([data-module="true"])) {
+  min-height: 500px;
 }
 .fc-body .review-graph .pl-plot {
   min-height: 230px;

@@ -404,7 +404,7 @@ async function serve(root: string) {
         | (Result & { business: BusinessView })
         | { business: BusinessView; evidence?: Sources }
         | { error: string }
-        | { indexError: string }
+        | { indexError: string | undefined }
         | { polling: true },
     ) => {
       if ("polling" in msg) {

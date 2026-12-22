@@ -1,3 +1,5 @@
+import { ImpactNotes } from "./impactNotes";
+import { signalAt } from "./changeScope";
 import { EvidencePanel } from "./evidencePanel";
 import { useReview } from "./useReview";
 import { useDesign } from "./designBridge";
@@ -19,13 +21,13 @@ const touches = (r: SourceRef, s?: SourceRef) =>
   s && r.file === s.file && r.line <= s.endLine && s.line <= r.endLine;
 const touchesChange = (ref: SourceRef, item: BusinessChange) =>
   touches(ref, ref.revision === item.after?.revision ? item.after : item.before);
-const belongs = (id: string, key?: string) => !!key && (id === key || id.startsWith(key + "/"));
 function relation(node: LogicAction, item: BusinessChange) {
-  const patch = item.explanation?.patch;
-  if (patch && (belongs(patch.anchor, node.id) || patch.impacts.some((i) => i.id === node.id))) return "可能影响";
-  if (item.direct.some((t) => belongs(t.id, node.id))) return "修改";
-  if (item.possible.some((t) => belongs(t.id, node.id)) || item.explanation?.parent === node.id) return "可能影响";
-  if (node.evidence.some((ref) => touchesChange(ref, item))) return "修改";
+  if (
+    item.direct.some((t) => node.id && (t.id === node.id || t.id.startsWith(node.id + "/"))) ||
+    node.evidence.some((ref) => touchesChange(ref, item))
+  )
+    return "修改";
+  return signalAt(node, item)?.label;
 }
 // A fresh model response can rename or reorder a step. Do not rely on the
 // old array position or on a model's short identifier alone.
@@ -164,11 +166,12 @@ function Change({ item, jump }: { item: BusinessChange; jump: Jump }) {
           <p className="fc-muted">{note.risk}</p>
         </>
       )}
+      <ImpactNotes item={item} />
       {item.localReason && <p>{item.localReason}</p>}
       {(!!item.direct.length || !!item.possible.length) && (
         <details>
           <summary>
-            原图关联 · {item.direct.length} 处直接关联，{item.possible.length} 处可能影响
+            原图关联 · {item.direct.length} 处直接关联，{item.possible.length} 条待核对线索
           </summary>
           {[...item.direct, ...item.possible].map((t, i) => (
             <p key={i} className="fc-muted">
@@ -250,8 +253,21 @@ export function BusinessCanvas({
   };
   const reviewing = full?.round ?? full;
   const progress = reviewing?.progress;
+  const shownProgress = allChanges ? changes?.progress : progress;
   const reading = reviewing?.status === "reading" || reviewing?.status === "waiting";
-  const label = busy || (reading ? "正在解读改动" : enabled ? "智能更新已开启" : "智能更新已暂停");
+  const building = !!busy || snapshot.indexing;
+  const label = snapshot.indexing
+    ? "核对本地索引"
+    : busy ||
+      (reading
+        ? progress?.phase
+          ? reviewStages[progress.phase]
+          : "正在解读改动"
+        : enabled
+          ? reviewing?.status === "failed"
+            ? "有改动未解读"
+            : "智能更新已开启"
+          : "智能更新已暂停");
   const alert =
     problem ||
     view.error ||
@@ -270,113 +286,120 @@ export function BusinessCanvas({
   );
   const status = (
     <div className="fc-business-status">
-      {control}
-      {view.previousModel && <span>已保留业务图和分析进度 · 新配置为 {modelLabel}</span>}
-      {view.cachedAt && (
-        <span title={new Date(view.cachedAt).toLocaleString()}>
-          {view.restored ? "已从本地恢复" : "已保存到本地"}
-          {view.imported ? " · 2.3 历史图" : ""}
-        </span>
-      )}
       <span className={enabled ? "fc-on" : ""}>{label}</span>
-      {progress && !!reviewing?.items.length && (
-        <span>
-          {progress.total > 0 && (
-            <>
-              <AnalysisProgress label="改动解读" done={progress.done} total={progress.total} />
-              {!!progress.active.length && " · 本批 " + progress.active.length + " 处"}
-              {!!progress.superseded && !progress.active.length && " · 上一批已过期，等待收尾"}
-              {!!progress.queued && " · 排队 " + progress.queued + " 处"}
-              {progress.phase && " · " + reviewStages[progress.phase]}
-              {!!progress.failed.length && " · " + progress.failed.length + " 处失败"}
-            </>
-          )}
-          {reviewing.items.length > progress.total &&
-            (progress.total ? " · " : "") + (reviewing.items.length - progress.total) + " 处仅本地核对"}
-        </span>
+      {building ? (
+        <AnalysisProgress
+          label={snapshot.indexing ? "读取文件" : "业务建图"}
+          done={view.verified}
+          total={snapshot.indexing || view.verified === view.tasks ? undefined : view.tasks}
+        />
+      ) : progress && progress.total > 0 && (reading || reviewing?.status === "failed") ? (
+        <AnalysisProgress
+          label={full?.round && allChanges ? "本轮解读" : "改动解读"}
+          done={progress.done}
+          total={progress.total}
+        />
+      ) : (
+        !!shownProgress?.total && (
+          <span>
+            {allChanges && full?.round ? "累计 " : ""}AI 已解读 {shownProgress.done}/{shownProgress.total}
+          </span>
+        )
       )}
-      {progress?.lastBatch && reviewing?.status !== "reading" && <ReviewDetails time={progress.lastBatch} />}
+      {reading && !!progress?.queued && <span>排队 {progress.queued} 处</span>}
+      {!!progress?.failed.length && <span>{progress.failed.length} 处失败</span>}
       {enabled && reviewing?.status === "failed" && (
         <button onClick={() => void action("retry")}>重试未完成项</button>
       )}
-      {view.localBase !== undefined && (
-        <span className="fc-on">
-          本地规则已更新 · 沿用 R{view.localBase} 结构
-          {snapshot.indexing
-            ? " · 正在核对索引"
-            : reading
-              ? " · 等待 AI 解读"
-              : changes?.status === "done"
-                ? " · AI 已解读"
-                : ""}
-        </span>
-      )}
-      {snapshot.index && (
-        <span title={snapshot.index.parsed.join("、")}>
-          本地解析 {snapshot.index.parsed.length} · 复用 {snapshot.index.reused}
-        </span>
-      )}
-      {!!view.retries && <span>重试 {view.retries} 次</span>}
-      {(view.tasks > 0 || busy || snapshot.indexing) && (
-        <>
-          <AnalysisProgress
-            label={snapshot.indexing ? "核对索引" : "业务建图"}
-            done={view.verified}
-            total={snapshot.indexing || (busy && view.verified === view.tasks) ? undefined : view.tasks}
-          />
-          {view.total !== undefined && (
-            <span>
-              已读 {view.files}/{view.total} 个文件 · 建图请求 {view.rounds} 次
-            </span>
-          )}
-        </>
-      )}
+      {view.previousModel && <span>已保留业务图和分析进度 · 新配置为 {modelLabel}</span>}
       {atlas && (
         <span>
           {atlas.partial ? "部分业务图" : "业务图"} R{atlas.revision} · 当前 R{snapshot.revision}
         </span>
       )}
       {enabled ? (
-        <>
-          <button onClick={() => void action("pause")}>暂停 AI</button>
-          {atlas && !busy && (
-            <button className={view.retryBuild ? "fc-primary" : ""} onClick={() => void action("review")}>
-              {view.retryBuild
-                ? "重试未完成建图"
-                : atlas.layers.project?.architecture
-                  ? "重新核对"
-                  : "升级为架构图"}
-            </button>
-          )}
-          {atlas && !busy && !!view.deferred && (
-            <>
-              <button onClick={() => void action("next")}>再展开一层 · {view.deferred}</button>
-              <button title="逐层调用模型，可能消耗较多额度" onClick={() => void action("all")}>
-                深入核对全部
-              </button>
-            </>
-          )}
-        </>
+        <button onClick={() => void action("pause")}>暂停 AI</button>
       ) : (
         atlas && !snapshot.indexing && enable
       )}
-      {view.cachedAt &&
-        !snapshot.indexing &&
-        (confirmClear ? (
-          <>
-            <button
-              onClick={() => {
-                askClear(false);
-                void action("clear");
-              }}
-            >
-              确认清除本地图和项目索引并暂停 AI
-            </button>
-            <button onClick={() => askClear(false)}>取消</button>
-          </>
-        ) : (
-          <button onClick={() => askClear(true)}>清除本地图</button>
-        ))}
+      {control}
+      <details className="fc-more">
+        <summary>分析详情与操作</summary>
+        <div>
+          {view.cachedAt && (
+            <span title={new Date(view.cachedAt).toLocaleString()}>
+              {view.restored ? "已从本地恢复" : "已保存到本地"}
+              {view.imported ? " · 2.3 历史图" : ""}
+            </span>
+          )}
+
+          {snapshot.index && (
+            <span title={snapshot.index.parsed.join("、")}>
+              本地解析 {snapshot.index.parsed.length} · 复用 {snapshot.index.reused}
+            </span>
+          )}
+          {!!view.retries && <span>重试 {view.retries} 次</span>}
+
+          {progress && !!reviewing?.items.length && (
+            <span>
+              本批 {progress.active.length} 处 · {reviewing.items.length - progress.total} 处仅本地核对
+              {!!progress.superseded && !progress.active.length && " · 上一批已过期，等待收尾"}
+            </span>
+          )}
+          {progress?.lastBatch && <ReviewDetails time={progress.lastBatch} />}
+          {view.localBase !== undefined && <span>本地规则已更新 · 沿用 R{view.localBase} 结构</span>}
+          {view.total !== undefined && (
+            <span>
+              已读 {view.files}/{view.total} 个文件 · 建图请求 {view.rounds} 次
+            </span>
+          )}
+          {view.tasks > 0 && (
+            <span>
+              建图任务 {view.verified}/{view.tasks}
+              {!!view.gaps?.length && " · 仍有待核对项"}
+            </span>
+          )}
+          {enabled && (
+            <>
+              {" "}
+              {atlas && !busy && (
+                <button className={view.retryBuild ? "fc-primary" : ""} onClick={() => void action("review")}>
+                  {view.retryBuild
+                    ? "重试未完成建图"
+                    : atlas.layers.project?.architecture
+                      ? "重新核对"
+                      : "升级为架构图"}
+                </button>
+              )}
+              {atlas && !busy && !!view.deferred && (
+                <>
+                  <button onClick={() => void action("next")}>再展开一层 · {view.deferred}</button>
+                  <button title="逐层调用模型，可能消耗较多额度" onClick={() => void action("all")}>
+                    深入核对全部
+                  </button>
+                </>
+              )}
+            </>
+          )}
+          {view.cachedAt &&
+            !snapshot.indexing &&
+            (confirmClear ? (
+              <>
+                <button
+                  onClick={() => {
+                    askClear(false);
+                    void action("clear");
+                  }}
+                >
+                  确认清除本地图和项目索引并暂停 AI
+                </button>
+                <button onClick={() => askClear(false)}>取消</button>
+              </>
+            ) : (
+              <button onClick={() => askClear(true)}>清除本地图</button>
+            ))}
+        </div>
+      </details>
     </div>
   );
   const notice = (
@@ -473,36 +496,45 @@ export function BusinessCanvas({
       show(undefined);
     } else show({ kind: "node", node });
   };
-  const outdated = items.length > 0 && snapshot.revision !== atlas.revision;
-  const changed = items.find((i) => i.explanation)?.explanation;
+  const first = items[0];
+  const summary =
+    path !== "project" ? layer.title : first && (first.explanation?.what ?? first.fact?.summary ?? first.headline);
   return (
     <>
-      <nav>
-        {steps.map((step, i) => (
-          <button
-            key={step.path}
-            onClick={() => {
-              go(names.slice(0, i));
-              show(undefined);
-            }}
-          >
-            {i ? " / " : ""}
-            {step.title}
-          </button>
-        ))}
-        <button className="fc-count" data-hot={!!items.length} onClick={() => show({ kind: "changes" })}>
-          业务变化 · {items.length}
-        </button>
-      </nav>
-      {status}
+      <div className="fc-location">
+        <nav>
+          {steps.map((step, i) => (
+            <button
+              key={step.path}
+              onClick={() => {
+                go(names.slice(0, i));
+                show(undefined);
+              }}
+            >
+              {i ? " / " : ""}
+              {step.title}
+            </button>
+          ))}
+        </nav>
+        {status}
+      </div>
       {notice}
       <div className="fc-round">
-        <span>
-          {allChanges && full?.round ? "累计" : "本轮"} R{changes?.base ?? atlas.revision} → R{snapshot.revision} ·{" "}
-          {changes?.files ?? 0} 个文件 · {items.length} 处
-        </span>
+        <button
+          className="fc-overview"
+          title={summary ?? atlas.overview?.purpose}
+          onClick={() => show({ kind: "changes" })}
+        >
+          <b>
+            {allChanges && full?.round ? "累计" : "本轮"} R{changes?.base ?? atlas.revision} → R{snapshot.revision}{" "}
+            · {changes?.files ?? 0} 个文件 · {items.length} 处
+          </b>
+          <span>{path === "project" ? (summary ?? atlas.overview?.purpose) : "查看项目全部改动 ›"}</span>
+        </button>
         {full?.round && (
-          <button onClick={() => showAll(!allChanges)}>{allChanges ? "返回本轮" : "查看全部改动"}</button>
+          <button onClick={() => showAll(!allChanges)}>
+            {allChanges ? "返回本轮" : "查看累计 " + full.items.length + " 处"}
+          </button>
         )}
         <button
           title="从当前源码开始新一轮，已有改动仍可在累计中查看"
@@ -522,19 +554,12 @@ export function BusinessCanvas({
           原样发送改动
         </label>
       </div>
-      <button className="fc-summary" data-hot={!!items.length} onClick={() => show({ kind: "changes" })}>
-        {view.localBase !== undefined && <b>规则变化 · </b>}
-        {outdated && <b>本轮改动 · 图中条件仍为 R{atlas.revision}　</b>}
-        {items.length
-          ? items[0].fact?.summary || changed?.what || items[0].headline
-          : path === "project"
-            ? atlas.overview?.purpose
-            : layer.title}
-      </button>
       {!layer.architecture && path === "project" && <EvidencePanel report={view.evidenceReport} locate={jump} />}
       <div className="fc-body">
         <LogicPlot
           key={path}
+          projectLayer={atlas.layers.project}
+          reviewParent={locate(atlas, path).at(-1)}
           design={design}
           evidenceReport={view.evidenceReport}
           changes={changes?.revision === snapshot.revision ? changes : undefined}
@@ -558,12 +583,22 @@ export function BusinessCanvas({
             return !!m?.linked.length && !m.direct.length;
           }}
           changeSummary={(n) => {
-            const item = marks[graph.nodes.indexOf(n)]?.direct[0];
-            return item?.fact?.summary ?? item?.explanation?.what ?? item?.headline;
+            const selected = marks[graph.nodes.indexOf(n)];
+            const item = selected?.direct[0];
+            return (
+              item?.fact?.summary ??
+              item?.explanation?.what ??
+              item?.headline ??
+              (selected?.linked[0] && signalAt(n, selected.linked[0])?.detail)
+            );
           }}
           changeLabel={(n) => {
             const m = marks[graph.nodes.indexOf(n)];
-            return m?.direct.some((i) => i.kind === "added") ? "新增" : m?.direct.length ? "有改动" : "可能影响";
+            return m?.direct.some((i) => i.kind === "added")
+              ? "新增"
+              : m?.direct.length
+                ? "有改动"
+                : m?.linked[0] && signalAt(n, m.linked[0])?.label;
           }}
           onNode={select}
           onWire={(i) => show({ kind: "wire", id: wireKey(layer, layer.edges[i]) })}

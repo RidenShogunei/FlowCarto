@@ -11,6 +11,7 @@ const bundle = await build({
     contents: [
       "modelAnalysis",
       "businessChanges",
+      "businessJudgment",
       "businessAtlas",
       "session",
       "workspaceCache",
@@ -26,9 +27,16 @@ const bundle = await build({
   format: "esm",
   write: false,
 });
-const { ModelAnalysis, BusinessBaseline, businessAtlas, Session, WorkspaceCache, topicsFor } = await import(
-  "data:text/javascript;base64," + Buffer.from(bundle.outputFiles[0].contents).toString("base64")
-);
+const {
+  ModelAnalysis,
+  BusinessBaseline,
+  businessAtlas,
+  Session,
+  WorkspaceCache,
+  topicsFor,
+  checkedJudgments,
+  reviewChoices,
+} = await import("data:text/javascript;base64," + Buffer.from(bundle.outputFiles[0].contents).toString("base64"));
 const file = "order.py",
   other = "requests.py";
 const source = "def ship(n):\n    if n < 1: return 'invalid'\n    return deliver(n)\n";
@@ -360,6 +368,21 @@ async function server(t, mode = "ok") {
         risk: "边界订单或受影响",
         parent: mode === "suggest" ? "overview/ship" : "overview/fake",
         added: mode === "suggest",
+        judgments:
+          mode === "classify"
+            ? [
+                ...(q.review ?? [])
+                  .filter((x) => x.role === "effect")
+                  .map((x) => ({
+                    id: x.id,
+                    status: "conditional",
+                    line: 1,
+                    when: "订单数量为一",
+                    reason: "下单时提前返回无效订单",
+                  })),
+                { id: "overview/fake", status: "conditional", line: 1, when: "不应采纳", reason: "没有证据" },
+              ]
+            : undefined,
         title: "新增订单校验",
       }));
       if (mode === "partial" && requests.length === 1) items.splice(1, 2);
@@ -578,6 +601,66 @@ test("grouping uses shared field or call evidence and leaves simultaneous unrela
   assert.equal(groups.length, 2);
   assert.equal(groups.find((t) => t.title === "去重客户名单").items.length, 2);
   assert.equal(groups.find((t) => t.title === "并列日期共享时间段").items.length, 2);
+});
+
+test("a local reply classifies a real caller, rejects invented effects and restores without another request", async (t) => {
+  const { profile, requests } = await server(t, "classify");
+  const m = start(t, profile);
+  const next = rev(2);
+  m.follow(true, m.view(base).target, "business");
+  m.latestChanged(next);
+  await until(() => state(m, next).status === "done");
+  const item = state(m, next).items[0];
+  assert.equal(requests.length, 1);
+  assert.deepEqual(
+    item.explanation.judgments.map((t) => t.id),
+    ["overview/order"],
+  );
+  assert.equal(item.explanation.judgments[0].when, "订单数量为一");
+  assert.equal(item.direct[0].id, "overview/ship/quantity");
+  const snapshot = JSON.parse(JSON.stringify(m.snapshot(next)));
+  const restored = new ModelAnalysis(undefined, () => {});
+  t.after(() => restored.stop());
+  restored.restore(next, snapshot, base);
+  restored.latestChanged(next);
+  assert.deepEqual(state(restored, next).items[0].explanation.judgments, item.explanation.judgments);
+});
+
+test("a file and a guessed neighbour cannot support effects, and model evidence has to exist in this diff", () => {
+  const item = {
+    direct: [],
+    possible: [
+      { id: "o/root", title: "模块", why: "所属模块，具体规则待核对", candidate: true },
+      { id: "o/root/step", title: "计价", why: "同一函数内的邻近规则", candidate: true, gap: 4 },
+      { id: "o/peer", title: "结算", why: "上游调用", site: ref(12) },
+      { id: "o/next", title: "发货", why: "下游分支" },
+    ],
+  };
+  const input = { review: reviewChoices(item), before: ["old"], after: ["new", "  "] };
+  assert.deepEqual(
+    input.review.map((x) => x.id),
+    ["o/root/step", "o/peer"],
+  );
+  const a = { id: "o/root/step", status: "step", line: 1, reason: "调整计价门槛" };
+  const b = { id: "o/peer", status: "conditional", line: 1, when: "金额达到门槛", reason: "改变实际折扣" };
+  assert.equal(checkedJudgments(input, [a, b]).length, 2);
+  assert.equal(checkedJudgments(input, [a, a, { ...b, when: "" }]), undefined);
+  assert.equal(
+    checkedJudgments(input, [
+      { ...a, line: 2 },
+      { ...b, line: 3 },
+    ]),
+    undefined,
+  );
+  assert.equal(
+    checkedJudgments(input, [
+      { ...a, status: "conditional", when: "任意条件" },
+      { ...b, status: "step" },
+    ]),
+    undefined,
+  );
+  assert.equal(checkedJudgments(input, [{ ...b, status: "excluded" }])[0].title, "结算");
+  assert.equal(checkedJudgments({ ...input, review: [] }, [a, b]), undefined);
 });
 
 test("automatic saves debounce and request only the local diff, never a global generation", async (t) => {

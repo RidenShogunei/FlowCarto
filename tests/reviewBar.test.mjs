@@ -11,7 +11,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 const bundle = await build({
   stdin: {
     contents:
-      'export { ReviewBar,feedbackText } from "./src/view/reviewBar";export * from "./src/view/reviewProgress";export * from "./src/reviewStore";',
+      'export { ReviewBar,feedbackText } from "./src/view/reviewBar";export * from "./src/view/reviewProgress";export * from "./src/view/changeScope";export * from "./src/reviewStore";',
     resolveDir: process.cwd(),
   },
   bundle: true,
@@ -69,6 +69,65 @@ test("ReviewBar renders counters, filters and detail without code hunks", () => 
   assert.ok(!html.includes(sample.oldText.trim()), "must not render oldText");
 });
 
+test("all module edits remain accessible without colouring unrelated steps or confirming them", () => {
+  const { drillScope, localRows, signals } = instance.exports;
+  const file = sample.file,
+    parent = { id: "o/p", capability: { files: [file] }, title: "业务模块", evidence: [] };
+  const source = { file, line: 9, endLine: 9, revision: 1 };
+  const child = { id: "o/p/r", title: "发票", evidence: [source] };
+  const items = [
+    {
+      ...sample,
+      before: { ...source, line: 1, endLine: 1 },
+      possible: [{ id: child.id, title: child.title, why: "同文件" }],
+    },
+    { ...sample, key: "b", before: source },
+    { ...sample, key: "c", file: "other.py" },
+  ];
+  const scope = drillScope(parent, { nodes: [child] }, { items });
+  assert.equal(scope.exact, 1);
+  assert.equal(scope.other.length, 1);
+  assert.deepEqual(
+    scope.rows.map((r) => r.item),
+    localRows(parent, { items }),
+  );
+  assert.equal(signals(items[0]).length, 0);
+  const props = {
+    items: scope.rows.map((r) => r.item),
+    status: () => "new",
+    mark: () => assert.fail(),
+    filter: "all",
+    scope,
+    parentTitle: parent.title,
+  };
+  const html = renderToStaticMarkup(createElement(ReviewBar, props));
+  for (const label of ["未定位到步骤 1 处", "业务模块", "已看 0/2", "调整大单门槛", "orders.py"])
+    assert.ok(html.includes(label), label);
+  assert.ok(!html.includes("other.py"));
+  assert.equal(drillScope(parent, { nodes: [] }, { items }).rows.length, 2);
+});
+test("conditional decisions show the reason while weak hints, exclusions and model suggestions stay off the map", () => {
+  const { signals, drillScope } = instance.exports;
+  const effect = { id: "o/checkout", status: "conditional", when: "确认订单", reason: "扣减积分" };
+  const step = { id: "o/p/r", status: "step", reason: "调整折扣" };
+  const edit = {
+    ...sample,
+    possible: [{ id: "o/z", site: { line: 6 }, why: "同一入口" }],
+    explanation: { ...sample.explanation, judgments: [effect, step, { id: "o/z", status: "excluded" }] },
+  };
+  assert.deepEqual(
+    signals(edit).map((s) => s.label),
+    ["条件影响", "AI 定位"],
+  );
+  const result = drillScope(
+    { id: "o/p", title: "定价", evidence: [] },
+    { nodes: [{ id: "o/p/r", title: "折扣", evidence: [] }] },
+    { items: [edit] },
+  );
+  assert.equal(result.rows[0].label, "AI 定位 · 折扣");
+  assert.equal(result.exact, 0);
+  assert.equal(result.other.length, 0);
+});
 test("ReviewBar shows empty state", () => {
   const html = renderToStaticMarkup(
     createElement(ReviewBar, {

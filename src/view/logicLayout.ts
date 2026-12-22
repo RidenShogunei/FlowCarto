@@ -1,3 +1,4 @@
+import { moduleLayout } from "./moduleLayout";
 import { resumeLanes, route } from "./wireRoute";
 import { edgeTextWidth, type LayoutReason } from "../layoutDiagnostics";
 import { businessLayout } from "./businessLayout";
@@ -26,8 +27,8 @@ function candidate(
   close = false,
 ): LogicLayout {
   const g = new Graph({ multigraph: true });
-  const w = dense ? 166 : space < 480 ? 164 : 186,
-    h = close ? 84 : code ? 102 : 78;
+  const w = dense ? 166 : space < 480 ? 164 : layer.architecture && !close ? 196 : 186,
+    h = close ? 84 : layer.architecture ? 110 : code ? 102 : 78;
   const connected = new Set(layer.edges.flatMap((e) => [e.from, e.to]));
   g.setGraph({
     rankdir: dir,
@@ -222,7 +223,10 @@ export function logicLayout(
       // Keep labels whenever they fit. Dropping to junctions should buy
       // enough room to materially improve the legibility of the cards.
       const quality = (g: LogicLayout) => Math.min(1, fit(g)) * (g.wires.some((w) => w.w <= 14) ? 0.87 : 1);
-      return choices.reduce((a, b) => (quality(a) >= quality(b) ? a : b), best);
+      const layered = choices.reduce((a, b) => (quality(a) >= quality(b) ? a : b), best);
+      if (fit(layered) >= 0.91) return layered;
+      const grid = moduleLayout(layer, space, height);
+      return grid && quality(grid) > quality(layered) * 1.06 ? grid : layered;
     }
     // Labels need not force another row of nodes. Keep their hover, click and
     // accessible names even when they are collapsed into junction markers.

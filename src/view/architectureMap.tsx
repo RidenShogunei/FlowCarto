@@ -1,5 +1,7 @@
+import { ImpactNotes } from "./impactNotes";
+import { signalAt, signals } from "./changeScope";
 import { EvidencePanel, evidenceFiles } from "./evidencePanel";
-import { useState, type ComponentType } from "react";
+import { useEffect, useState, type ComponentType } from "react";
 import type { LogicAction, LogicWire } from "../projectLogic";
 import { emptyDesign } from "../designRules";
 import type { PlotProps } from "./instrumentPlot";
@@ -20,6 +22,17 @@ export function ArchitectureMap({ Plot, ...props }: PlotProps & { Plot: Componen
     setPath(s);
   };
   const [panel, open] = useState<Panel>();
+  useEffect(() => {
+    if (!panel) return;
+    const close = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !e.defaultPrevented && !document.querySelector("dialog[open]")) {
+        e.preventDefault();
+        open(undefined);
+      }
+    };
+    window.addEventListener("keydown", close, true);
+    return () => window.removeEventListener("keydown", close, true);
+  }, [panel]);
   const model = moduleProjection(layer, design ?? emptyDesign(), changes, parent);
   const { context, index, mismatches, paths, items, wires, files, sources, unplaced, unresolved } = model;
   const pathIds = paths.find((p) => p.title === path)?.sequence;
@@ -79,7 +92,9 @@ export function ArchitectureMap({ Plot, ...props }: PlotProps & { Plot: Componen
     if (key && index.get(key)?.group) {
       if ([...index.values()].some((m) => m.parent === key)) go(key);
       else open({ mode: "module", id: key });
-    } else if (sources[i].length) props.onNode(sources[i][0]);
+    } else if (key && !sources[i].some(props.childrenAt) && relatedItems(i).length)
+      open({ mode: "module", id: key });
+    else if (sources[i].length) props.onNode(sources[i][0]);
     else if (key) open({ mode: "module", id: key });
   };
   const current = panel?.mode === "module" ? graph.nodes.findIndex((n) => n.capability?.key === panel.id) : -1;
@@ -91,15 +106,25 @@ export function ArchitectureMap({ Plot, ...props }: PlotProps & { Plot: Componen
     </button>
   );
   const gaps = root.uncertain + unresolved.length + unplaced.length + pending.length;
-  const list = current >= 0 ? items[current] : panel?.mode === "gaps" ? unplaced : changed;
+  function relatedItems(i: number) {
+    return changed.filter(
+      (item) => items[i].includes(item) || originals(graph.nodes[i]).some((n) => signalAt(n, item)),
+    );
+  }
+  const list = current >= 0 ? relatedItems(current) : panel?.mode === "gaps" ? unplaced : changed;
+  const effect = (node: LogicAction) => {
+    for (const item of changed)
+      for (const original of originals(node)) {
+        const match = signalAt(original, item);
+        if (match) return match;
+      }
+  };
   const badge = (n: LogicAction) => {
     if (related(position(n)))
       return picked?.site.file && files[position(n)].includes(picked.site.file) ? "调用与条件" : "相关实现";
     const focus = items[position(n)];
     if (focus.length) return focus.length + " 处修改";
-    return originals(n)
-      .map((x) => props.changeLabel?.(x))
-      .find(Boolean);
+    return effect(n)?.label;
   };
   const focusEdge = graph.edges.find((e) => e.label === "新增调用");
   return (
@@ -125,7 +150,7 @@ export function ArchitectureMap({ Plot, ...props }: PlotProps & { Plot: Componen
         )}
         {!!changed.length && (
           <button className="am-news" onClick={() => open({ mode: "news" })}>
-            本轮变化 {changed.length}
+            改动明细 {changed.length}
           </button>
         )}
         {!!mismatches.length && (
@@ -158,7 +183,9 @@ export function ArchitectureMap({ Plot, ...props }: PlotProps & { Plot: Componen
                 props.review?.enter(
                   graph.nodes[n],
                   items[n],
-                  !!index.get(graph.nodes[n].capability?.key ?? "")?.group || sources[n].some(props.childrenAt),
+                  !!index.get(graph.nodes[n].capability?.key ?? "")?.group ||
+                    sources[n].some(props.childrenAt) ||
+                    items[n].length > 0,
                 );
                 select(n);
               }}
@@ -179,7 +206,7 @@ export function ArchitectureMap({ Plot, ...props }: PlotProps & { Plot: Componen
         </button>
       )}
       {panel && (
-        <div className="am-detail" role="region" aria-label="架构详情">
+        <div key={current} className="am-detail" data-module={current >= 0} role="region" aria-label="架构详情">
           <div className="am-head">
             <strong>
               {current >= 0
@@ -190,8 +217,20 @@ export function ArchitectureMap({ Plot, ...props }: PlotProps & { Plot: Componen
                     ? "证据与归属缺口"
                     : panel.mode === "edge" || panel.mode === "choices"
                       ? "关系依据"
-                      : "本轮逻辑变化"}
+                      : "改动明细"}
             </strong>
+            {current >= 0 &&
+              sources[current].length === 1 &&
+              !index.get(graph.nodes[current].capability?.key ?? "")?.group && (
+                <button
+                  onClick={() => {
+                    open(undefined);
+                    props.onNode(sources[current][0]);
+                  }}
+                >
+                  原图依据
+                </button>
+              )}
             <button onClick={() => open(undefined)}>收起 ×</button>
           </div>
           {panel.mode === "choices" &&
@@ -218,7 +257,10 @@ export function ArchitectureMap({ Plot, ...props }: PlotProps & { Plot: Componen
                 {m.verified ? "已解析到直接调用" : "索引待核对"}　{m.label}　{m.file} · L{m.line} ↗
               </button>
             ))}
-          {current >= 0 && files[current].map(fileLink)}
+          {current >= 0 && !list.length && files[current].map(fileLink)}
+          {current >= 0 && !!list.length && (
+            <div className="am-scope-title">{list.length} 处相关改动 · 暂无下层流程，先核对具体规则</div>
+          )}
           {panel.mode === "gaps" && (
             <>
               <p>
@@ -234,16 +276,24 @@ export function ArchitectureMap({ Plot, ...props }: PlotProps & { Plot: Componen
           {(current >= 0 || panel.mode === "news" || panel.mode === "gaps") &&
             list.map((item) => {
               const targets = graph.nodes.flatMap((n, i) => (items[i].includes(item) ? [n.title] : []));
-              const possible = [
-                ...new Set([
-                  ...(item.explanation?.patch?.impacts.map(
-                    (t) => layer.nodes.find((n) => n.id === t.id)?.title ?? t.reason,
-                  ) ?? []),
-                  ...item.possible.filter((t) => !t.candidate).map((t) => t.title),
-                ]),
-              ];
+              const possible = signals(item).flatMap((s) => {
+                const target = layer.nodes.find((n) => n.id === s.id);
+                return target ? [s.label + " · " + target.title + "　" + s.detail] : [];
+              });
               return (
                 <article key={item.key}>
+                  {current >= 0 && props.review && (
+                    <button
+                      className="am-review"
+                      onClick={() => {
+                        open(undefined);
+                        props.review?.see(item);
+                        props.review?.onFocus(item);
+                      }}
+                    >
+                      审阅差异 ›
+                    </button>
+                  )}
                   <button
                     onClick={() => {
                       props.review?.see(item);
@@ -253,12 +303,22 @@ export function ArchitectureMap({ Plot, ...props }: PlotProps & { Plot: Componen
                     {targets.join("、") || item.direct[0]?.title || "待定位"}　{item.file}{" "}
                     {item.after ? "· L" + item.after.line : ""} ↗
                   </button>
+                  {item.explanation?.title && <strong>{item.explanation.title}</strong>}
                   <div>{item.explanation?.what ?? item.fact?.summary ?? item.structure ?? item.headline}</div>
-                  {!!possible.length && <small>可能影响　{possible.join("、")}</small>}
+                  {!item.explanation?.judgments?.length && !!possible.length && (
+                    <small>{possible.join("、")}</small>
+                  )}
+                  <ImpactNotes item={item} />
                   {item.explanation?.risk && <div>{item.explanation.risk}</div>}
                 </article>
               );
             })}
+          {current >= 0 && !!list.length && (
+            <details>
+              <summary>查看模块文件 · {files[current].length}</summary>
+              {files[current].map(fileLink)}
+            </details>
+          )}
         </div>
       )}
       <Plot
@@ -270,7 +330,9 @@ export function ArchitectureMap({ Plot, ...props }: PlotProps & { Plot: Componen
             : [...new Set(originals(node).flatMap((x) => props.reviewItems?.(x) ?? []))]
         }
         reviewContainer={(i) =>
-          !!index.get(graph.nodes[i].capability?.key ?? "")?.group || sources[i].some(props.childrenAt)
+          !!index.get(graph.nodes[i].capability?.key ?? "")?.group ||
+          sources[i].some(props.childrenAt) ||
+          items[i].length > 0
         }
         scene={pathIds ? "path" : undefined}
         onNode={select}
@@ -283,7 +345,7 @@ export function ArchitectureMap({ Plot, ...props }: PlotProps & { Plot: Componen
         childrenAt={(i) => sources[i].some(props.childrenAt)}
         onContext={(i) => (i === undefined ? go(undefined) : select(i))}
         hasChange={hasChange}
-        affected={(n) => !hasChange(n) && originals(n).some(props.affected)}
+        affected={(n) => !hasChange(n) && !!effect(n)}
         changeFocus={
           picked
             ? (n) => related(position(n))
@@ -296,8 +358,10 @@ export function ArchitectureMap({ Plot, ...props }: PlotProps & { Plot: Componen
         changeSummary={(n) => {
           const item = items[position(n)][0];
           return (
-            item?.explanation?.what ??
+            item?.explanation?.title ??
             item?.fact?.summary ??
+            item?.explanation?.what ??
+            effect(n)?.detail ??
             originals(n)
               .map((x) => props.changeSummary?.(x))
               .find(Boolean) ??

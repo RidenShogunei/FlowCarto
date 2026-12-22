@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { BusinessChange } from "../businessChanges";
 import { visibleFact } from "../changeTopics";
+import type { drillScope } from "./changeScope";
+import { ImpactNotes } from "./impactNotes";
 import type { ReviewStatus, ReviewFilter } from "./reviewProgress";
 import "./reviewBar.css";
 
@@ -125,7 +127,11 @@ export function ReviewBar({
   onFocus,
   focus,
   locateFile,
+  scope,
+  parentTitle,
 }: {
+  scope?: ReturnType<typeof drillScope>;
+  parentTitle?: string;
   items: BusinessChange[];
   status: (item: BusinessChange) => ReviewStatus;
   mark: (item: BusinessChange, value: "new" | "seen" | "confirmed" | "todo") => void;
@@ -151,6 +157,9 @@ export function ReviewBar({
   const filtered = useMemo(() => items.filter((i) => matchesFilter(i, filter, status)), [items, filter, status]);
 
   const selected = focus;
+  const [expanded, expand] = useState(false);
+  const matches = scope?.rows.filter((x) => filtered.includes(x.item)) ?? [];
+  const rows = expanded ? matches : matches.filter((r) => !r.exact).slice(0, 2);
 
   useEffect(
     () => () => {
@@ -170,6 +179,17 @@ export function ReviewBar({
   const closeDetail = useCallback(() => {
     onFocus(undefined);
   }, [onFocus]);
+
+  useEffect(() => {
+    if (!selected) return;
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented || document.querySelector("dialog[open]")) return;
+      event.preventDefault();
+      closeDetail();
+    };
+    window.addEventListener("keydown", escape, true);
+    return () => window.removeEventListener("keydown", escape, true);
+  }, [selected, closeDetail]);
 
   const step = useCallback(
     (delta: number) => {
@@ -217,8 +237,8 @@ export function ReviewBar({
   return (
     <div className="rb" role="region" aria-label="业务审阅">
       <div className="rb-head">
-        <strong>
-          审阅进度 {items.length - unreadTotal}/{items.length}
+        <strong aria-label="审阅进度" title="查看改动不会自动确认">
+          {scope ? "本层" : "人工审阅"} · 已看 {items.length - unreadTotal}/{items.length}
         </strong>
         <span className="rb-counts" aria-label="审阅统计">
           <span data-state="new">
@@ -245,6 +265,30 @@ export function ReviewBar({
             </option>
           ))}
         </select>
+        <div className="rb-pick">
+          <select
+            aria-label="选择改动"
+            value={pickerValue}
+            onChange={(e) => {
+              const key = e.target.value;
+              if (!key) {
+                closeDetail();
+                return;
+              }
+              const item = items.find((i) => i.key === key);
+              if (item) openItem(item);
+            }}
+          >
+            <option value="">
+              选择一条改动…（{filtered.length}/{items.length}）
+            </option>
+            {filtered.map((item) => (
+              <option key={item.key} value={item.key} data-state={status(item)}>
+                [{statusLabel[status(item)]}] {kindLabel[item.kind]} · {summaryLine(item)} · {shortFile(item.file)}
+              </option>
+            ))}
+          </select>
+        </div>
         <div className="rb-nav">
           <button type="button" data-accent="true" disabled={!unreadTotal} onClick={nextUnread}>
             下一处未读
@@ -268,8 +312,8 @@ export function ReviewBar({
             ›
           </button>
           {unreadTotal > 0 && (
-            <button type="button" onClick={markAll}>
-              全部标为已阅
+            <button type="button" onClick={() => markAll()}>
+              {scope ? "本层标为已阅" : "全部标为已阅"}
             </button>
           )}
           <button type="button" disabled={!counts.todo} data-warn="true" onClick={onCopyFeedback}>
@@ -279,30 +323,34 @@ export function ReviewBar({
         {copyHint && <span className="rb-copy-hint">{copyHint}</span>}
       </div>
 
-      <div className="rb-pick">
-        <select
-          aria-label="选择改动"
-          value={pickerValue}
-          onChange={(e) => {
-            const key = e.target.value;
-            if (!key) {
-              closeDetail();
-              return;
-            }
-            const item = items.find((i) => i.key === key);
-            if (item) openItem(item);
-          }}
-        >
-          <option value="">
-            选择一条改动…（{filtered.length}/{items.length}）
-          </option>
-          {filtered.map((item) => (
-            <option key={item.key} value={item.key} data-state={status(item)}>
-              [{statusLabel[status(item)]}] {kindLabel[item.kind]} · {summaryLine(item)} · {shortFile(item.file)}
-            </option>
-          ))}
-        </select>
-      </div>
+      {scope && (
+        <div className="rb-scope">
+          <button className="rb-scope-toggle" aria-expanded={expanded} onClick={() => expand(!expanded)}>
+            <b>{parentTitle}</b>
+            <span>定位到步骤 {scope.exact} 处</span>
+            {!!scope.other.length && <span>未定位到步骤 {scope.other.length} 处</span>}
+            {!!(items.length - scope.exact - scope.other.length) && (
+              <span>AI 定位 {items.length - scope.exact - scope.other.length} 处</span>
+            )}
+            <span>
+              {expanded ? "收起" : "展开全部"} {expanded ? "⌃" : "⌄"}
+            </span>
+          </button>
+          {(!selected || expanded) &&
+            rows.map(({ item, label, detail }) => (
+              <button type="button" key={item.key} className="rb-scope-row" onClick={() => openItem(item)}>
+                <span>{label}</span>
+                <b>{item.explanation?.title ?? summaryLine(item)}</b>
+                <span>
+                  {detail ?? item.explanation?.what ?? item.fact?.effect ?? item.structure ?? item.headline}
+                </span>
+                <code>
+                  {shortFile(item.file)} · L{lineOf(item)} ›
+                </code>
+              </button>
+            ))}
+        </div>
+      )}
 
       {selected && (
         <article key={selected.key} className="rb-detail" aria-label="改动摘要">
@@ -345,7 +393,8 @@ export function ReviewBar({
             {!detailBody(selected).length && !selected.oldText && !selected.newText && (
               <p className="rb-risk">暂无补充说明，请打开源码位置核对差异。</p>
             )}
-            <p className="rb-risk">模块：{moduleLine(selected)}</p>
+            <p className="rb-risk">所属位置 · {moduleLine(selected)}</p>
+            <ImpactNotes item={selected} />
           </div>
           <div className="rb-actions" role="group" aria-label="审阅操作">
             <button type="button" className="rb-primary" onClick={() => mark(selected, "confirmed")}>

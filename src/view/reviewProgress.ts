@@ -66,11 +66,11 @@ export function progress(
     tone === "again"
       ? count === 1
         ? "再次修改"
-        : "更新 · " + amount
+        : unread + " 处更新"
       : tone === "partial"
         ? "已看 " + amount
         : tone === "visited"
-          ? "已进入 " + amount
+          ? unread + " 处未读"
           : tone === "new"
             ? count + " 处未读"
             : tone === "todo"

@@ -472,6 +472,7 @@ export class BusinessRun {
       progress({ phase: "generating", message });
       // Show the packet as soon as it is prepared. It is not checkpointed
       // as a completed read until the provider has actually responded.
+      if (!focus) this.state.omitted = packet.omitted;
       const prepared = new Set(this.read);
       for (const ref of sent.lines.values()) prepared.add(ref.file);
       const preview = this.report();
