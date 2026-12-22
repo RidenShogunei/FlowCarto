@@ -28,7 +28,7 @@ test("new JS and TS modules produce source-backed links before a server exists",
   const call = found.links.find((link) => link.kind === "call");
   assert.equal(call.label, "format");
   assert.deepEqual(call.details, ["raw ← value.text"]);
-  assert.deepEqual(call.source, { file: "src/view/entry.ts", line: 3, endLine: 3 });
+  assert.deepEqual(call.source, { file: "src/view/entry.ts", line: 3, endLine: 3, column: 37, endColumn: 55 });
   assert.equal(call.target.file, "src/logic/format.ts");
   assert.equal(found.links.find((l) => l.kind === "type").target.file, "src/logic/types.ts");
   assert.equal(found.links.find((l) => l.label === "./missing-file.js").unresolved, true);

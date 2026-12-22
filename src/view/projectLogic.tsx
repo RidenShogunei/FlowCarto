@@ -1,3 +1,4 @@
+import { EvidencePanel } from "./evidencePanel";
 import { useReview } from "./useReview";
 import { useDesign } from "./designBridge";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -911,6 +912,18 @@ export function ProjectLogic({ data, model, live, send, configure }: Props) {
         </ul>
       )}
 
+      {live && !atlas?.layers.project?.architecture && (
+        <EvidencePanel
+          report={model?.evidenceReport}
+          locate={(file, line = 1) =>
+            send({
+              type: "source",
+              revision: data.revision,
+              ref: { file, line, endLine: line, revision: data.revision },
+            })
+          }
+        />
+      )}
       {live && (!atlas || (!fresh && !tracking)) && (
         <LiveSources data={data} selection={{ scope, paths }} send={send} />
       )}
@@ -1296,6 +1309,7 @@ export function ProjectLogic({ data, model, live, send, configure }: Props) {
                     <LogicPlot
                       key={key}
                       design={design}
+                      evidenceReport={model?.evidenceReport}
                       changes={tracking}
                       review={review}
                       locateFile={(file, line = 1) =>

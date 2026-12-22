@@ -1,3 +1,4 @@
+import { EvidenceQueue } from "./evidenceWorker";
 import { reviews } from "./reviewStore";
 import { readDesign, saveDesign } from "./designStore";
 import { parseDesign } from "./designRules";
@@ -57,6 +58,7 @@ function snapshotUri(revision: number, file: string, session: string) {
 
 class Workbench implements vscode.Disposable {
   private readonly workspace: WorkspaceAnalysis;
+  private readonly evidence?: EvidenceQueue;
   private readonly cache?: WorkspaceCache;
   private get session() {
     return this.workspace.session;
@@ -121,6 +123,10 @@ class Workbench implements vscode.Disposable {
       };
       this.cache = new WorkspaceCache(filename, limit, diagnostics);
     }
+    if (vscode.workspace.isTrusted && folder.uri.scheme === "file" && context.extensionPath)
+      this.evidence = new EvidenceQueue(folder.uri.fsPath, path.join(context.extensionPath, "analyzer"), () =>
+        this.publish(),
+      );
     this.workspace = new WorkspaceAnalysis(
       context,
       folder,
@@ -140,6 +146,7 @@ class Workbench implements vscode.Disposable {
       },
       diagnostics,
       this.cache,
+      () => this.evidence?.refresh(),
     );
     this.workspace.start();
   }
@@ -325,6 +332,11 @@ class Workbench implements vscode.Disposable {
       graph && vscode.workspace.isTrusted && this.session.isLive,
       !!scan?.waiting || !!scan?.error,
     );
+    const latest = this.session.current();
+    if (latest && this.evidence && vscode.workspace.isTrusted) {
+      const { selection, base } = this.modelAnalysis.evidenceInput;
+      this.evidence.schedule(latest, selection, base);
+    }
     this.rememberCache();
     this.holdModelRevisions();
     if (!this.panel && !this.sidebar?.visible) {
@@ -345,6 +357,8 @@ class Workbench implements vscode.Disposable {
     state.architecture = this.session.architecture();
     state.liveGit = this.workspace.liveGit();
     state.modelView = this.modelAnalysis.view(active, state.pinned === null);
+    if (active && this.evidence?.view?.revision === active.id && state.pinned === null)
+      state.modelView.evidenceReport = this.evidence.view;
     if (!vscode.workspace.isTrusted) state.modelView.automatic = undefined;
     if (state.modelView.liveChanges) {
       state.modelView.liveChanges = { ...state.modelView.liveChanges, scan: this.workspace.tracking };
@@ -794,6 +808,7 @@ class Workbench implements vscode.Disposable {
     void this.flushCache();
     for (const release of this.modelRevisions.values()) release();
     this.modelRevisions.clear();
+    this.evidence?.dispose();
     this.workspace.dispose();
     this.panel?.dispose();
   }

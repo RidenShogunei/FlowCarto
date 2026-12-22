@@ -1,3 +1,4 @@
+import { composeName } from "./evidenceWorker";
 declare const FLOWCARTO_ICON: string;
 import { reviews } from "./reviewStore";
 import { readDesign, saveDesign } from "./designStore";
@@ -38,6 +39,7 @@ async function monitor(root: string) {
     220,
     (map) => cache.write({ ...map, serviceKey }),
     () => readDesign(root).design.guidance,
+    { root, analyzer: join(__dirname, "analyzer") },
   );
   const cache = new CanvasCache(workerData.projectKey, (error, time) => ai.cacheStatus(error, time));
   const index = new CanvasIndex(workerData.projectKey, (message) =>
@@ -260,6 +262,10 @@ async function monitor(root: string) {
   try {
     const watcher = watch(root, { recursive: true }, (_, name) => {
       const path = name?.replaceAll("\\", "/");
+      if (path && composeName.test(path)) {
+        ai.evidenceQueue?.refresh();
+        return;
+      }
       if (
         !path ||
         path === ".git/index" ||
@@ -295,6 +301,7 @@ async function monitor(root: string) {
       .then(async () => {
         if (action === "shutdown") {
           closing = true;
+          ai.evidenceQueue?.dispose();
           ai.pause(false);
           await Promise.all([cache.flush(), index.flush()]);
           process.exit(0);

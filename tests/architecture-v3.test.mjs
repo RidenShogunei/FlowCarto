@@ -249,3 +249,33 @@ test("both hosts render the same architecture with direct navigation, without ma
     assert.doesNotMatch(html, /class="pl-column"|核心职责/);
   }
 });
+
+test("a single visible edge retains every call site and distinct condition", () => {
+  const layer = project();
+  const ref = (file, line, column) => ({ file, line, endLine: line, column });
+  const calls = [2, 7, 7].map((line, i) => ({
+    kind: "call",
+    source: ref("a.py", line, i),
+    target: ref("b.py", 1, 0),
+  }));
+  const dependencies = dependencyProofs([...calls, calls[1], { ...calls[1], unresolved: true }]);
+  assert.equal(dependencies.length, 3);
+  layer.edges = ["快速", "离线"].map((when, i) => ({
+    from: 0,
+    to: 1,
+    kind: "call",
+    relation: "calls",
+    label: "使用",
+    when,
+    evidence: [calls[i].source],
+  }));
+  const view = moduleProjection(layer, emptyDesign(), { dependencies, items: [] });
+  assert.equal(view.layer.edges.length, 1);
+  assert.deepEqual(
+    view.alternatives[0].slice(0, 2).map((row) => row.wire.when),
+    ["快速", "离线"],
+  );
+  assert.equal(view.alternatives[0].length, 5);
+  assert.equal(view.layer.edges[0].evidence.filter((r) => r.file === "a.py").length, 3);
+  assert.equal(layer.edges[0].evidence.length, 1);
+});

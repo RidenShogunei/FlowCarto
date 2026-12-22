@@ -230,6 +230,7 @@ function ExpandedPlot({
   reviewContainer?: (i: number) => boolean;
   nodeProgress?: (n: LogicAction) => NodeProgress | undefined;
   design?: import("../designRules").Design;
+  evidenceReport?: import("../flowEvidence").EvidenceReport;
   changes?: import("../businessChanges").BusinessChanges;
   locateFile?: (file: string, line?: number) => void;
   onLayout?: (report: LayoutReport) => void;

@@ -25,6 +25,7 @@ export type CanvasSnapshot = {
   indexing?: boolean;
 };
 export type BusinessView = {
+  evidenceReport?: import("./flowEvidence").EvidenceReport;
   fullSource?: boolean;
   retryBuild?: boolean;
   restored?: boolean;

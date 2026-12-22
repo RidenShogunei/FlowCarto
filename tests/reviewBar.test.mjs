@@ -128,6 +128,16 @@ test("review file persists per real project, merges decisions and omits source",
   assert.throws(() => reviews(dir, [{ ...two, value: "bad" }]));
   assert.deepEqual(reviews(dir, [{ ...one, value: "new" }]), [two]);
   assert.deepEqual(reviews(dir), [two]);
+  const later = { ...two, version: "later", value: "confirmed" };
+  assert.deepEqual(reviews(dir, [later]), [two, later]);
+  assert.deepEqual(reviews(dir, [{ ...two, value: "seen" }]), [two, later]);
+  assert.deepEqual(reviews(dir, [{ ...two, value: "new" }]), [later]);
+  const previous = { ...two, value: "seen" };
+  assert.deepEqual(reviews(dir, [previous]), [later, previous]);
+  const all = instance.exports.reviewIndex(reviews(dir));
+  assert.equal(instance.exports.statusOf(all, { key: two.key, reviewVersion: "later" }), "confirmed");
+  assert.equal(instance.exports.statusOf(all, { key: two.key, reviewVersion: "1" }), "seen");
+  assert.equal(instance.exports.statusOf(all, { key: two.key, reviewVersion: "other" }), "again");
 });
 test("feedback includes only manually flagged locations with no snippets or explanations", () => {
   const text = feedbackText([sample, { ...sample, file: "other.js", key: "not-read" }], (i) =>

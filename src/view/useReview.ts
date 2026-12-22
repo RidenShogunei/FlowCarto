@@ -2,7 +2,7 @@ import { useContext, useEffect, useRef, useState } from "react";
 import type { BusinessChange } from "../businessChanges";
 import type { ReviewPatch, ReviewValue } from "../reviewStore";
 import { DesignChannel } from "./designBridge";
-import { type ReviewFilter, statusOf, versionOf, visitRecord } from "./reviewProgress";
+import { type ReviewFilter, reviewIndex, statusOf, versionOf, visitRecord } from "./reviewProgress";
 import type { LogicAction } from "../projectLogic";
 
 export type Review = ReturnType<typeof useReview>;
@@ -24,7 +24,7 @@ export function useReview(items: BusinessChange[]) {
       try {
         const entries = (await channel({ action: "reviews", patch })) as ReviewPatch[];
         if (request === serial.current) {
-          setRecords(new Map(entries.map((entry) => [entry.key, entry])));
+          setRecords(reviewIndex(entries));
           warn("");
         }
       } catch {
@@ -52,11 +52,13 @@ export function useReview(items: BusinessChange[]) {
   function update(patch: ReviewPatch[]) {
     if (!patch.length) return;
     setRecords((prev) => {
-      const next = new Map(prev);
-      for (const p of patch)
-        if (p.value === "new") next.delete(p.key);
-        else next.set(p.key, p);
-      return next;
+      const next = new Map([...prev].filter(([k]) => k.includes(":")));
+      for (const p of patch) {
+        const slot = p.key + ":" + p.version;
+        if (p.value === "new") next.delete(slot);
+        else next.set(slot, p);
+      }
+      return reviewIndex([...next.values()]);
     });
     sync(patch);
   }
@@ -76,7 +78,7 @@ export function useReview(items: BusinessChange[]) {
   function visited(n: LogicAction, list: BusinessChange[]) {
     if (!list.length) return false;
     const visit = visitRecord(n, list);
-    return records.get(visit.key)?.version === visit.version;
+    return records.has(visit.key + ":" + visit.version);
   }
   return {
     items,

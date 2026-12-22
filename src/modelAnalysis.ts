@@ -636,6 +636,10 @@ export class ModelAnalysis {
     this.schedule();
   }
 
+  get evidenceInput() {
+    return { selection: this.selection, base: this.watch.roundSource ?? this.watch.baseline };
+  }
+
   indexed(revision: Revision | undefined) {
     if (!revision || revision !== this.latest) return;
     if (this.deferredDraft && revision.indexes?.http) {

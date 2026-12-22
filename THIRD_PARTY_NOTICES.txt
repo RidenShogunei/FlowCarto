@@ -1,5 +1,9 @@
 Third-party software notices
 
+Optional local tools (installed separately, not distributed in the VSIX or ZIP)
+PyCG 1.0.0, Apache License 2.0, https://pypi.org/project/pycg/1.0.0/
+PyYAML 6.0.3, MIT License, https://pypi.org/project/PyYAML/6.0.3/
+
 @dagrejs/dagre, @dagrejs/graphlib
 
 Copyright (c) 2012-2014 Chris Pettitt

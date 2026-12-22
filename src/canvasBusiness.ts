@@ -1,3 +1,4 @@
+import { EvidenceQueue } from "./evidenceWorker";
 import { localChanges, projectRules, ruleEdits, type RuleEdit } from "./canvasRules";
 import { randomUUID } from "node:crypto";
 import { sourceHash, cachedView, type StoredMap } from "./canvasCache";
@@ -61,6 +62,7 @@ const selection = { scope: "all" as const, paths: { include: [], exclude: [] } }
 // Keep the first verified map for comparison, even after a newer map replaces
 // the displayed one. Source reads always belong to the displayed map's revision.
 export class CanvasBusiness {
+  readonly evidenceQueue?: EvidenceQueue;
   private latest?: Revision;
   private shown?: Revision;
   private initial?: { revision: Revision; report: ModelReport };
@@ -85,7 +87,9 @@ export class CanvasBusiness {
     private delay = 220,
     private store?: (data: StoredMap) => void,
     private guidance: () => string = () => "",
+    engine?: { root: string; analyzer: string },
   ) {
+    if (engine) this.evidenceQueue = new EvidenceQueue(engine.root, engine.analyzer, () => this.emit());
     this.watch = new BusinessWatch(() => this.refreshNotes(), delay);
   }
   get evidence() {
@@ -100,6 +104,8 @@ export class CanvasBusiness {
   get view() {
     return {
       ...this.state,
+      evidenceReport:
+        this.evidenceQueue?.view?.revision === this.latest?.id ? this.evidenceQueue?.view : undefined,
       fullSource: this.watch.fullSource,
       changes: this.watch.state ?? this.early,
       depth: this.depth,
@@ -161,6 +167,7 @@ export class CanvasBusiness {
     };
     this.metrics(data.report);
     this.watch.adopt(this.initial.revision, this.initial.report, data.notes, round);
+    this.evidenceQueue?.schedule(current, selection, this.watch.roundSource ?? this.watch.baseline);
     this.automatic = data.follow;
     if (data.follow) {
       try {
@@ -222,6 +229,7 @@ export class CanvasBusiness {
     if (!current || current.id !== id || this.watch.state?.incomplete || this.watch.state?.index !== "ready")
       return;
     this.watch.startRound(current);
+    this.evidenceQueue?.schedule(current, selection, this.watch.roundSource ?? this.watch.baseline);
     this.watch.sync(current, selection, this.profile);
     this.persist();
     this.emit();
@@ -329,6 +337,7 @@ export class CanvasBusiness {
   }
   update(revision: Revision) {
     this.latest = revision;
+    this.evidenceQueue?.schedule(revision, selection, this.watch.roundSource ?? this.watch.baseline);
     if (this.started && !this.initial) {
       const edits = ruleEdits(this.started, revision.files, revision.id);
       this.early = edits?.length ? localChanges(this.started.id, revision.id, edits) : undefined;

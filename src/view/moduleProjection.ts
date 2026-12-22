@@ -1,3 +1,4 @@
+import { distinctSites } from "../flowEvidence";
 import type { BusinessChanges } from "../businessChanges";
 import { applyDesign, type Capability, type Design } from "../designRules";
 import type { LogicAction, LogicLayer, LogicWire } from "../projectLogic";
@@ -91,14 +92,24 @@ export function moduleProjection(layer: LogicLayer, design: Design, changes?: Bu
     const key = sourceIds[i];
     return key ? displayed.get(focus(key) ?? "") : sources.findIndex((x) => x[0] === i);
   }
-  const exists = new Set<string>();
+  const exists = new Map<string, number>();
+  const alternatives: { wire: LogicWire; original: number }[][] = [];
+  function attach(i: number, wire: LogicWire, original: number) {
+    alternatives[i].push({ wire, original });
+    edges[i] = { ...edges[i], evidence: distinctSites([...edges[i].evidence, ...wire.evidence]) };
+  }
   for (const [i, edge] of layer.edges.entries()) {
     const from = at(edge.from),
       to = at(edge.to);
     if (from == null || to == null || from < 0 || to < 0 || from === to) continue;
-    const key = from + ":" + to + ":" + (edge.relation ?? edge.label);
-    if (exists.has(key)) continue;
-    exists.add(key);
+    const key = JSON.stringify([from, to, edge.relation ?? edge.label, !!edge.resume]);
+    const previous = exists.get(key);
+    if (previous != null) {
+      attach(previous, edge, i);
+      continue;
+    }
+    exists.set(key, edges.length);
+    alternatives.push([{ wire: edge, original: i }]);
     const label = edge.relation
       ? edge.label === "使用实现" && edge.resolved
         ? "源码调用"
@@ -142,11 +153,13 @@ export function moduleProjection(layer: LogicLayer, design: Design, changes?: Bu
     }
     const from = displayed.get(focus(a) ?? ""),
       to = displayed.get(focus(b) ?? "");
-    if (from == null || to == null || from === to || edges.some((e) => e.from === from && e.to === to)) continue;
+    if (from == null || to == null || from === to) continue;
+    const prior = edges.findIndex((e) => e.from === from && e.to === to && !e.resume);
     const fresh =
       changes?.dependencies &&
       !layer.architecture?.dependencies.some((e) => e.from === proof.from && e.to === proof.to);
     if (
+      prior < 0 &&
       !fresh &&
       !index.get(a)?.group &&
       !index.get(b)?.group &&
@@ -155,19 +168,33 @@ export function moduleProjection(layer: LogicLayer, design: Design, changes?: Bu
       )
     )
       continue;
-    edges.push({
+    const wire: LogicWire = {
       from,
       to,
       kind: "call",
       label: fresh ? "新增调用" : "调用",
       relation: "calls",
       resolved: true,
-      when: proof.from + " · L" + proof.line + " → " + proof.to + " · L" + proof.target,
+      when:
+        proof.from +
+        " · L" +
+        proof.line +
+        (proof.column == null ? "" : ":" + (proof.column + 1)) +
+        " → " +
+        proof.to +
+        " · L" +
+        proof.target,
       evidence: [
-        { file: proof.from, line: proof.line, endLine: proof.line },
-        { file: proof.to, line: proof.target, endLine: proof.target },
+        { file: proof.from, line: proof.line, endLine: proof.line, column: proof.column },
+        { file: proof.to, line: proof.target, endLine: proof.target, column: proof.targetColumn },
       ],
-    });
+    };
+    if (prior >= 0) {
+      attach(prior, wire, -1);
+      continue;
+    }
+    edges.push(wire);
+    alternatives.push([{ wire, original: -1 }]);
     wires.push(-1);
   }
   const items = nodes.map((_, i) => changes?.items.filter((c) => files[i].includes(c.file)) ?? []);
@@ -191,6 +218,7 @@ export function moduleProjection(layer: LogicLayer, design: Design, changes?: Bu
     sources,
     files,
     wires,
+    alternatives,
     context,
     index,
   };

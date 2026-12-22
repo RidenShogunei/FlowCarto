@@ -1,3 +1,4 @@
+import { EvidencePanel, evidenceFiles } from "./evidencePanel";
 import { useState, type ComponentType } from "react";
 import type { LogicAction, LogicWire } from "../projectLogic";
 import { emptyDesign } from "../designRules";
@@ -8,6 +9,7 @@ import "./architectureMap.css";
 type Panel =
   | { mode: "news" | "gaps" | "constraints" }
   | { mode: "module"; id: string }
+  | { mode: "choices"; wire: number }
   | { mode: "edge"; label: string; file?: string; line?: number };
 export function ArchitectureMap({ Plot, ...props }: PlotProps & { Plot: ComponentType<PlotProps> }) {
   const { layer, changes, design, locateFile } = props;
@@ -26,12 +28,43 @@ export function ArchitectureMap({ Plot, ...props }: PlotProps & { Plot: Componen
     ...model.layer,
     nodes: model.layer.nodes.map((n, i) => ({ ...n, scenes: pathIds?.includes(i) ? ["path"] : [] })),
   };
+  const report = props.evidenceReport;
+  const [choice, choose] = useState<{ revision: number; index: number }>();
+  const picked = report && choice?.revision === report.revision ? report.items[choice.index] : undefined;
+  const activeFiles = picked ? evidenceFiles(picked) : [];
+  function owner(file: string) {
+    const matches = files.flatMap((group, i) => (group.includes(file) ? [i] : []));
+    return matches.length === 1 ? matches[0] : undefined;
+  }
+  // A dotted, transient overlay. Never persist a candidate as a dependency.
+  if (picked?.kind === "call" && picked.targets.length > 1) {
+    const from = owner(picked.site.file);
+    graph.edges = [...graph.edges];
+    for (const target of picked.targets) {
+      const to = owner(target.file);
+      if (from == null || to == null || from === to || graph.edges.some((e) => e.from === from && e.to === to))
+        continue;
+      graph.edges.push({
+        from,
+        to,
+        kind: "call",
+        label: "可选实现",
+        integration: "optional",
+        when: "候选实现，运行时路径未知",
+        evidence: [picked.site, target],
+      });
+    }
+  }
+  const related = (i: number) => files[i].some((f) => activeFiles.includes(f));
   const position = (n: LogicAction) => graph.nodes.indexOf(n);
   const originals = (n: LogicAction) => sources[position(n)].map((i) => layer.nodes[i]);
   function hasChange(n: LogicAction | LogicWire) {
     if ("from" in n) {
-      const i = wires[graph.edges.indexOf(n)];
-      return i === -1 ? n.label === "新增调用" : i >= 0 && props.hasChange(layer.edges[i]);
+      return (
+        model.alternatives[graph.edges.indexOf(n)]?.some(({ wire, original }) =>
+          original < 0 ? wire.label === "新增调用" : props.hasChange(layer.edges[original]),
+        ) ?? false
+      );
     }
     return items[position(n)].length > 0 || originals(n).some(props.hasChange);
   }
@@ -60,6 +93,8 @@ export function ArchitectureMap({ Plot, ...props }: PlotProps & { Plot: Componen
   const gaps = root.uncertain + unresolved.length + unplaced.length + pending.length;
   const list = current >= 0 ? items[current] : panel?.mode === "gaps" ? unplaced : changed;
   const badge = (n: LogicAction) => {
+    if (related(position(n)))
+      return picked?.site.file && files[position(n)].includes(picked.site.file) ? "调用与条件" : "相关实现";
     const focus = items[position(n)];
     if (focus.length) return focus.length + " 处修改";
     return originals(n)
@@ -104,6 +139,16 @@ export function ArchitectureMap({ Plot, ...props }: PlotProps & { Plot: Componen
           </button>
         )}
       </div>
+      <EvidencePanel
+        key={report?.revision}
+        report={report}
+        locate={locateFile}
+        moduleName={(f) => {
+          const i = owner(f);
+          return i == null ? undefined : graph.nodes[i].title;
+        }}
+        select={(i) => choose(i == null || !report ? undefined : { revision: report.revision, index: i })}
+      />
       {pathIds && (
         <div className="am-path">
           {pathIds.map((n, i) => (
@@ -143,12 +188,27 @@ export function ArchitectureMap({ Plot, ...props }: PlotProps & { Plot: Componen
                   ? "设计约束"
                   : panel.mode === "gaps"
                     ? "证据与归属缺口"
-                    : panel.mode === "edge"
+                    : panel.mode === "edge" || panel.mode === "choices"
                       ? "关系依据"
                       : "本轮逻辑变化"}
             </strong>
             <button onClick={() => open(undefined)}>收起 ×</button>
           </div>
+          {panel.mode === "choices" &&
+            model.alternatives[panel.wire]?.map(({ wire, original }, i) => (
+              <article key={i}>
+                <strong>{wire.label}</strong>　{wire.when}
+                {original >= 0 ? (
+                  <button onClick={() => props.onWire(original)}>查看这条关系 ↗</button>
+                ) : (
+                  wire.evidence.map((r, j) => (
+                    <button key={j} onClick={() => locateFile?.(r.file, r.line)}>
+                      {r.file} · L{r.line} ↗
+                    </button>
+                  ))
+                )}
+              </article>
+            ))}
           {panel.mode === "edge" && (
             <button onClick={() => panel.file && locateFile?.(panel.file, panel.line)}>{panel.label}</button>
           )}
@@ -216,14 +276,21 @@ export function ArchitectureMap({ Plot, ...props }: PlotProps & { Plot: Componen
         onNode={select}
         onWire={(i) => {
           const e = graph.edges[i];
-          if (wires[i] >= 0) props.onWire(wires[i]);
+          if (model.alternatives[i]?.length > 1) open({ mode: "choices", wire: i });
+          else if (wires[i] >= 0) props.onWire(wires[i]);
           else open({ mode: "edge", label: e.when, ...e.evidence[0] });
         }}
         childrenAt={(i) => sources[i].some(props.childrenAt)}
         onContext={(i) => (i === undefined ? go(undefined) : select(i))}
         hasChange={hasChange}
         affected={(n) => !hasChange(n) && originals(n).some(props.affected)}
-        changeFocus={props.changeFocus ? (n) => originals(n).some(props.changeFocus!) : undefined}
+        changeFocus={
+          picked
+            ? (n) => related(position(n))
+            : props.changeFocus
+              ? (n) => originals(n).some(props.changeFocus!)
+              : undefined
+        }
         candidate={(n) => originals(n).some((x) => props.candidate?.(x))}
         changeLabel={badge}
         changeSummary={(n) => {

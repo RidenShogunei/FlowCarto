@@ -76,13 +76,20 @@ test(
     assert.notEqual(currentDesign.revision, before.revision);
     assert.match((await save("stale")).error, /其他进程更新/);
     assert.deepEqual(await (await request("/design")).json(), currentDesign);
-    let serial = -1;
+    let serial = -1,
+      revision = -1;
     async function next() {
       const result = await (await request("/updates?since=" + serial)).json();
       assert.ok(result.serial > serial);
       assert.equal(result.error, undefined);
       serial = result.serial;
-      return result.snapshot ?? next();
+      // Evidence can complete independently, without a file change.
+      if (result.business?.evidenceReport)
+        assert.equal(result.business.evidenceReport.revision, result.snapshot.revision);
+      if (!result.snapshot || result.snapshot.revision === revision) return next();
+      assert.ok(result.snapshot.revision > revision);
+      revision = result.snapshot.revision;
+      return result.snapshot;
     }
     assert.equal((await request("/business/enable", { method: "POST", headers: {} })).status, 403);
     assert.equal((await request("/business/enable")).status, 404);

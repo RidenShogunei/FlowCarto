@@ -1,3 +1,4 @@
+import { evidenceByRevision, distinctSites } from "./flowEvidence";
 import { credentialLiteral, restrictedLine } from "./restrictedLine";
 export { restrictedLine } from "./restrictedLine";
 import { classifyProject, evaluationPath, serviceFolders } from "./projectClassification";
@@ -16,6 +17,16 @@ export type Packet = {
     files: { id: string; purpose?: string }[];
     calls: [string, string][];
     writes: string[];
+    alternatives?: {
+      kind: string;
+      status: string;
+      site: string;
+      targets: string[];
+      conditions: string[];
+      support: string[];
+      conflicts: string[];
+      partial: boolean;
+    }[];
     guidance?: string;
   };
   text: string;
@@ -50,6 +61,7 @@ export class BusinessEvidence {
   private facts: ReturnType<typeof collectStructures>;
   private calls = new Map<string, Point[]>();
   private callers = new Map<string, Point[]>();
+  private dispatch: import("./flowEvidence").Finding[];
   private score = new Map<string, number>();
   constructor(
     private revision: Revision,
@@ -74,6 +86,17 @@ export class BusinessEvidence {
       ? primary
       : candidates;
     this.facts = collectStructures(revision, new Set(this.files));
+    const allowed = new Set(this.files);
+    // Freeze this packet's evidence. A late worker cannot change fingerprints
+    // half way through an interactive run or trigger a new model request.
+    this.dispatch = (evidenceByRevision.get(revision)?.findings ?? [])
+      .filter(
+        (f) =>
+          (f.kind === "callback" || f.kind === "filter" || (f.kind === "call" && f.targets.length > 1)) &&
+          [f.site, ...f.targets, ...f.conditions, ...f.support, ...f.conflicts].every((r) => allowed.has(r.file)),
+      )
+      .sort((a, b) => Number(!!b.assembled) - Number(!!a.assembled))
+      .slice(0, 16);
     const weight = (p: Point, n: number) =>
       this.score.set(location(p), Math.max(this.score.get(location(p)) ?? 0, n));
     for (const [i, f] of this.files.entries()) {
@@ -198,6 +221,17 @@ export class BusinessEvidence {
         }
       }
     }
+    if (!local && !legacy)
+      for (const f of this.dispatch) {
+        for (const ref of distinctSites([
+          f.site,
+          ...f.targets,
+          ...f.conflicts,
+          ...f.conditions,
+          ...f.support,
+        ]).slice(0, 18))
+          weight(ref, 125);
+      }
     const byFile: Pick[][] = [];
     for (const [file, lines] of this.content) {
       const isCode = sourceFile.test(file),
@@ -350,6 +384,34 @@ export class BusinessEvidence {
               .slice(0, 60),
             guidance: this.guidance.trim() || undefined,
           };
+    if (discovery && this.dispatch.length) {
+      const selected = (refsIn: SourceRef[]) =>
+        distinctSites(refsIn)
+          .map((r) => this.id(r))
+          .filter((k) => refs.has(k));
+      discovery.alternatives = this.dispatch.flatMap((f) => {
+        const site = this.id(f.site),
+          targets = selected(f.targets);
+        if (!refs.has(site) || !targets.length || targets.length !== f.targets.length) return [];
+        const conditions = selected(f.conditions),
+          support = selected(f.support),
+          conflicts = selected(f.conflicts);
+        return [
+          {
+            kind: f.kind,
+            status: f.status,
+            site,
+            targets,
+            conditions,
+            support,
+            conflicts,
+            partial:
+              !!f.partial ||
+              distinctSites([...f.conditions, ...f.support, ...f.conflicts]).some((r) => !refs.has(this.id(r))),
+          },
+        ];
+      });
+    }
     if (discovery)
       for (const link of this.facts.links) {
         if (!link.target || !directCall(link) || link.source.file === link.target.file) continue;

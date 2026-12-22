@@ -2,6 +2,9 @@ import type { ArchitectureView, SourceStructure } from "./architecture";
 import type { ModelProgress } from "./modelProgress";
 
 export interface SourceRef {
+  /** UTF-16 offsets, zero-based. A missing column means a line-only reference. */
+  column?: number;
+  endColumn?: number;
   revision?: number;
   file: string;
   line: number;
@@ -392,6 +395,7 @@ export interface ModelView {
   fullSource?: boolean;
   localModules?: import("./businessGrowth").BusinessAddition[];
   automatic?: import("./liveBusiness").LiveDecision;
+  evidenceReport?: import("./flowEvidence").EvidenceReport;
   liveChanges?: import("./businessChanges").BusinessChanges;
   draft?: ModelDraft;
   diagnostics?: ModelDiagnostics;

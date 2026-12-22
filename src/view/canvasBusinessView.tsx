@@ -1,3 +1,4 @@
+import { EvidencePanel } from "./evidencePanel";
 import { useReview } from "./useReview";
 import { useDesign } from "./designBridge";
 import { useEffect, useRef, useState } from "react";
@@ -396,6 +397,7 @@ export function BusinessCanvas({
       <>
         {(enabled || view.tasks > 0) && status}
         {notice}
+        <EvidencePanel report={view.evidenceReport} locate={jump} />
         {items.length > 0 && (
           <button
             className="fc-summary"
@@ -529,10 +531,12 @@ export function BusinessCanvas({
             ? atlas.overview?.purpose
             : layer.title}
       </button>
+      {!layer.architecture && path === "project" && <EvidencePanel report={view.evidenceReport} locate={jump} />}
       <div className="fc-body">
         <LogicPlot
           key={path}
           design={design}
+          evidenceReport={view.evidenceReport}
           changes={changes?.revision === snapshot.revision ? changes : undefined}
           review={review}
           reviewItems={(n) => marks[graph.nodes.indexOf(n)]?.direct ?? []}

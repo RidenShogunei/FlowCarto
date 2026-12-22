@@ -6,8 +6,16 @@ import { deterministicGroupId } from "../designRules";
 export type ReviewStatus = ReviewValue | "again";
 export type ReviewFilter = "all" | "changed" | "unread" | "todo";
 export const versionOf = (item: BusinessChange) => item.reviewVersion ?? String(item.touched);
+export function reviewIndex(entries: ReviewPatch[]) {
+  const index = new Map<string, ReviewPatch>();
+  for (const entry of entries) {
+    index.set(entry.key, entry);
+    index.set(entry.key + ":" + entry.version, entry);
+  }
+  return index;
+}
 export function statusOf(records: Map<string, ReviewPatch>, item: BusinessChange): ReviewStatus {
-  const prior = records.get(item.key);
+  const prior = records.get(item.key + ":" + versionOf(item)) ?? records.get(item.key);
   return !prior ? "new" : prior.version === versionOf(item) ? prior.value : "again";
 }
 export function relatedEdits(n: LogicAction, items: BusinessChange[]) {
