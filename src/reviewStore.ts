@@ -32,17 +32,16 @@ export function reviews(root: string, patch?: ReviewPatch[]): ReviewPatch[] {
   if (patch === undefined) return read();
   if (!Array.isArray(patch) || patch.length > limit || !patch.every(valid)) throw Error("查看记录无效或过多。");
   return withFileLock(root, () => {
-    const index = new Map(read().map((e) => [e.key, e]));
+    // Windows on different snapshots may both remain live. An opaque version
+    // cannot be sorted, so keep separate decisions even after a client refresh.
+    const id = (p: ReviewPatch) => p.key + ":" + p.version;
+    const index = new Map(read().map((e) => [id(e), e]));
     for (const { key, version, value } of patch) {
-      const existing = index.get(key);
-      if (
-        existing?.version === version &&
-        value === "seen" &&
-        (existing.value === "todo" || existing.value === "confirmed")
-      )
-        continue;
-      index.delete(key);
-      if (value !== "new") index.set(key, { key, version, value });
+      const slot = id({ key, version, value });
+      const existing = index.get(slot);
+      if (value === "seen" && (existing?.value === "todo" || existing?.value === "confirmed")) continue;
+      index.delete(slot);
+      if (value !== "new") index.set(slot, { key, version, value });
     }
     const data = [...index.values()].slice(-limit);
     const temp = path + "." + randomUUID() + ".tmp";

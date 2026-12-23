@@ -1,5 +1,6 @@
 .pl-root {
-  --pl-wire: color-mix(in srgb, var(--a) 55%, var(--surface));
+  --pl-wire: color-mix(in srgb, var(--muted) 66%, var(--paper));
+  --pl-changed: color-mix(in srgb, var(--changed-wire) 72%, var(--paper));
   container: atlas / inline-size;
   flex: 1 0 auto;
   min-width: 0;
@@ -12,6 +13,11 @@
 }
 .pl-root[hidden] {
   display: none;
+}
+.vscode-light .pl-root,
+.vscode-high-contrast-light .pl-root {
+  --pl-wire: color-mix(in srgb, var(--muted) 80%, var(--ink));
+  --pl-changed: color-mix(in srgb, var(--changed-wire) 78%, var(--ink));
 }
 .pl-bar,
 .pl-meta,
@@ -361,18 +367,12 @@
   border-radius: 10px;
   overflow: hidden;
   isolation: isolate;
-  background-color: color-mix(in srgb, var(--base) 84%, black);
-  background-image:
-    radial-gradient(circle, #a8cdf422 0.85px, transparent 1px),
-    radial-gradient(ellipse at 50% 28%, color-mix(in srgb, var(--b) 9%, transparent), transparent 79%);
-  background-size:
-    18px 18px,
-    100% 100%;
-  box-shadow: inset 0 0 52px #0003;
+  background-color: var(--paper);
+  background-image: radial-gradient(color-mix(in srgb, var(--muted) 12%, transparent) 1px, transparent 1.4px);
+  background-size: 24px 24px;
 }
 .pl-plot[data-shell="true"] {
-  border-color: color-mix(in srgb, var(--a) 45%, var(--rule));
-  box-shadow: inset 0 0 42px color-mix(in srgb, var(--b) 9%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--strong-rule));
 }
 .pl-scroll {
   flex: 1;
@@ -388,24 +388,6 @@
 }
 .pl-scroll:active {
   cursor: grabbing;
-}
-.pl-scroll::before,
-.pl-scroll::after {
-  content: "";
-  position: absolute;
-  top: 12px;
-  width: 9px;
-  height: 9px;
-  border-top: 1px solid var(--pl-wire);
-  pointer-events: none;
-}
-.pl-scroll::before {
-  left: 12px;
-  border-left: 1px solid var(--pl-wire);
-}
-.pl-scroll::after {
-  right: 12px;
-  border-right: 1px solid var(--pl-wire);
 }
 .pl-fit {
   position: relative;
@@ -427,167 +409,158 @@
   pointer-events: none;
   overflow: visible;
 }
+/* A plain wire is stroked with the inline beam gradient. Flatten its stops,
+   and the start dot, so the theme colours no longer run along every line. */
+.pl-lines stop {
+  stop-color: var(--pl-wire);
+}
+.pl-lines circle {
+  stroke: var(--pl-wire);
+}
 .pl-end.normal {
   fill: var(--pl-wire);
 }
-.pl-end.active {
+.pl-end.active,
+.pl-end.resume {
   fill: var(--accent);
 }
 .pl-end.changed {
-  fill: var(--changed-wire);
-}
-.pl-end.resume {
-  fill: var(--a);
-}
-.pl-lines [data-resume] .pl-wire {
-  stroke-dasharray: 7 5;
-}
-.pl-lines [data-resume] .pl-wire.normal {
-  stroke: var(--a);
-}
-.pl-block[data-awaiting] .pl-node-cap,
-.pl-label[data-resume].normal {
-  color: var(--a);
-}
-.pl-pipe {
-  stroke: color-mix(in srgb, var(--b) 8%, transparent);
-  stroke-width: 6;
+  fill: var(--pl-changed);
 }
 .pl-wire {
   stroke: var(--pl-wire);
   stroke-width: 1.6px;
   stroke-linejoin: round;
-  opacity: 0.85;
-  transition:
-    opacity 0.16s,
-    stroke-width 0.15s;
+  transition: stroke-width 0.15s;
 }
 .pl-lines [data-kind="shared"] .pl-wire {
   stroke-dasharray: 5 5;
-  opacity: 0.56;
+  opacity: 0.6;
+}
+.pl-lines [data-resume] .pl-wire {
+  stroke-dasharray: 7 5;
+}
+.pl-lines [data-resume] .pl-wire.normal {
+  stroke: var(--accent);
 }
 .pl-wire.changed {
-  stroke: var(--changed-wire);
+  stroke: var(--pl-changed);
   stroke-width: 2;
 }
 .pl-wire.active {
-  stroke: var(--a);
-  opacity: 1;
+  stroke: var(--accent);
   stroke-width: 2.3;
-  filter: drop-shadow(0 0 4px var(--a));
+}
+/* .pl-pipe is the wide track behind a wire. Only the focused wire keeps one. */
+.pl-lines [data-tone="active"] .pl-pipe {
+  stroke: color-mix(in srgb, var(--accent) 14%, transparent);
 }
 .pl-block {
   display: flex;
   position: absolute;
   align-items: stretch;
-  border-radius: 9px;
-  background: linear-gradient(
-    125deg,
-    color-mix(in srgb, var(--a) 56%, #27314b),
-    #475470 36%,
-    #33415e 70%,
-    color-mix(in srgb, var(--c) 47%, #25304a)
-  );
-  box-shadow:
-    0 6px 13px #0004,
-    0 2px 0 #0009;
+  container: block / size;
   padding: 1px;
+  border-radius: 9px;
+  background-color: var(--strong-rule);
+  box-shadow: 0 1px 2px var(--shadow);
   transition:
     opacity 0.18s,
+    background-color 0.15s,
     box-shadow 0.2s,
     translate 0.18s;
 }
 .pl-block[data-dim="true"] {
-  opacity: 0.48;
+  opacity: 0.5;
 }
-.pl-block:is(:hover, [data-end="true"], [data-active="true"]) {
-  background: var(--grad);
-  box-shadow: 0 0 14px color-mix(in srgb, var(--b) 22%, transparent);
+.pl-block[data-end="true"] {
+  background-color: color-mix(in srgb, var(--accent) 45%, var(--strong-rule));
 }
 .pl-block:is(:hover, [data-active="true"]) {
-  translate: 0 -2px;
+  background-color: var(--accent);
+  translate: 0 -1px;
   box-shadow:
-    0 0 0 0.5px var(--a),
-    0 0 23px color-mix(in srgb, var(--a) 21%, transparent);
-}
-.pl-block[data-changed="true"] {
-  box-shadow: inset 3px 0 var(--changed-wire);
+    0 0 0 1px var(--accent),
+    0 6px 14px -6px var(--shadow);
 }
 .pl-action {
   position: relative;
   flex: 1;
   min-width: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  justify-content: center;
-  gap: 4px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: auto auto auto;
+  align-content: start;
+  gap: 4px 8px;
+  padding: 7px 12px;
   border: 0;
-  background: linear-gradient(
-    127deg,
-    color-mix(in srgb, var(--base), #b6c9dc 13%),
-    var(--surface) 68%,
-    color-mix(in srgb, var(--surface), var(--c) 5%)
-  );
-  box-shadow:
-    inset 0 1px 0 #ffffff0c,
-    inset 0 -2px 0 #0004;
-  padding: 8px 13px;
-  text-align: left;
   border-radius: 8px;
+  background: var(--surface);
+  text-align: left;
   overflow: hidden;
 }
 .pl-block:is(:hover, [data-active="true"], [data-end="true"]) .pl-action {
-  background: linear-gradient(
-    130deg,
-    var(--accent-well),
-    var(--surface) 68%,
-    color-mix(in srgb, var(--surface), var(--c) 14%)
-  );
+  background: var(--surface-raised);
+}
+.pl-action:focus-visible {
+  outline-offset: 1px;
 }
 .pl-node-cap {
+  grid-column: 1;
+  grid-row: 1;
   display: flex;
-  gap: 7px;
   align-items: center;
-  color: var(--accent);
-  font: 10px/1.25 var(--mono);
-  letter-spacing: 0.08em;
+  gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font: 11px/1.2 var(--mono);
+  letter-spacing: 0.06em;
+  white-space: nowrap;
 }
 .pl-node-cap .pl-icon:last-child {
   margin-left: auto;
-  color: var(--muted);
+}
+.pl-block[data-awaiting] .pl-node-cap {
+  color: var(--accent);
 }
 .pl-action strong {
+  grid-column: 1 / -1;
+  grid-row: 2;
   display: -webkit-box;
   -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
   overflow: hidden;
   overflow-wrap: anywhere;
-  line-height: 1.35;
-  font-size: 13px;
-  font-weight: 600;
   color: var(--ink);
-  -webkit-line-clamp: 2;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.pl-action > :is(code, .pl-meaning, .pl-unit-info) {
+  grid-column: 1 / -1;
+  grid-row: 3;
+  min-width: 0;
 }
 .pl-action code,
 .pl-unit-info {
-  font: 11px/1.45 var(--mono);
-  color: var(--muted);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  color: var(--muted);
+  font: 12px/1.45 var(--mono);
 }
 .pl-unit-info {
   display: flex;
-  gap: 9px;
   align-items: center;
+  gap: 9px;
   font-family: var(--ui);
-  font-size: 12px;
 }
 .pl-unit-info i {
   width: 3px;
   height: 3px;
-  background: var(--muted);
   border-radius: 50%;
+  background: var(--muted);
 }
 .pl-meaning {
   display: -webkit-box;
@@ -595,68 +568,104 @@
   -webkit-line-clamp: 2;
   overflow: hidden;
   overflow-wrap: anywhere;
-  color: var(--muted);
-  font: 12px/1.4 var(--ui);
-  white-space: normal;
-}
-.pl-action:has(.pl-meaning) strong {
-  flex-shrink: 0;
-}
-.pl-action:has(.pl-meaning) .pl-node-cap {
-  flex-shrink: 0;
-}
-.pl-action:has(.pl-meaning) {
-  gap: 5px;
+  color: var(--text);
+  font: 12px/1.45 var(--ui);
 }
 .pl-action em {
-  position: absolute;
-  top: 3px;
-  right: 6px;
-  color: var(--changed-wire);
-  background: var(--surface);
-  font-size: 10px;
+  grid-column: 2;
+  grid-row: 1;
+  justify-self: end;
+  align-self: center;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--pl-changed);
+  font-size: 11px;
   font-style: normal;
+  font-weight: 500;
+  line-height: 1.3;
+}
+.pl-block[data-changed="true"]:not([data-impact="true"]) .pl-action {
+  box-shadow: inset 3px 0 var(--changed-wire);
+}
+.pl-block[data-changed="true"] .pl-node-cap > svg:last-child {
+  display: none;
+}
+.pl-block[data-impact="true"] em {
+  color: var(--caution);
+}
+/* A conditional impact is dashed. */
+.pl-block[data-impact="true"] .pl-action::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 3px;
+  background: repeating-linear-gradient(to bottom, var(--lc-risk, var(--caution)) 0 4px, transparent 4px 8px);
 }
 .pl-plot[data-machine="true"] .pl-action {
+  align-content: space-evenly;
   padding: 10px 16px;
-  justify-content: space-evenly;
 }
 .pl-plot[data-machine="true"] .pl-action strong {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: 16px;
   letter-spacing: 0.015em;
 }
-.pl-plot[data-machine="true"] .pl-node-cap {
-  font-size: 11px;
+/* A rows layout has no cap row, so the badge shares the line under the title. */
+.pl-inner[data-rows] .pl-action {
+  gap: 2px 8px;
+  padding: 5px 10px;
 }
-.pl-plot[data-machine="true"] .pl-node-cap:after {
-  content: "";
-  width: 22px;
-  height: 6px;
-  order: 0;
-  margin-left: 2px;
-  background: repeating-linear-gradient(115deg, transparent 0 2px, #d7eaff33 2px 4px);
+.pl-inner[data-rows] .pl-action > :is(code, .pl-meaning, .pl-unit-info) {
+  grid-column: 1;
 }
-.pl-plot[data-machine="true"] .pl-node-cap .pl-icon:last-child {
-  order: 1;
+.pl-inner[data-rows] .pl-action em {
+  grid-row: 3;
+}
+.pl-inner[data-rows] .pl-node-cap,
+.pl-inner[data-horizontal="true"][data-compact="true"] .pl-action code {
+  display: none;
+}
+@container block (max-height:106px) {
+  .pl-action {
+    gap: 2px 8px;
+    padding-block: 5px;
+  }
+  .pl-action strong {
+    -webkit-line-clamp: 1;
+  }
+}
+@container block (max-height:82px) {
+  .pl-meaning {
+    -webkit-line-clamp: 1;
+  }
 }
 .pl-label {
   position: absolute;
   transform: translate(-50%, -50%);
-  padding: 2px 5px;
+  padding: 1px 5px;
   border: 1px solid var(--rule);
   border-radius: 4px;
   background: var(--paper);
-  color: var(--muted);
+  color: var(--text);
   font-size: 11px;
+  line-height: 1.4;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 .pl-label.changed {
-  color: var(--changed-wire);
+  color: var(--pl-changed);
 }
-.pl-label.active,
-.pl-label:hover {
+.pl-label[data-resume].normal {
+  color: var(--accent);
+}
+.pl-label:is(.active, :hover, :focus-visible) {
+  z-index: 2;
   color: var(--accent);
   border-color: var(--accent);
 }
@@ -679,8 +688,8 @@
   background: var(--paper);
 }
 .pl-plot[data-compact="true"] .pl-label:is(:hover, .active)::before {
-  background: var(--a);
-  border-color: var(--a);
+  background: var(--accent);
+  border-color: var(--accent);
 }
 .pl-plot[data-compact="true"] .pl-label span {
   display: none;
@@ -1196,12 +1205,6 @@
   -webkit-line-clamp: 2;
   overflow: hidden;
 }
-.pl-inner[data-rows] .pl-label.active {
-  color: var(--accent);
-}
-.pl-inner[data-compact="true"] .pl-action {
-  padding: 6px 8px;
-}
 .pl-inner[data-compact="true"] .pl-label {
   height: 24px;
   width: 32px;
@@ -1417,15 +1420,6 @@
   margin: 2px 0;
 }
 
-.pl-workspace .pl-plot .pl-inner[data-rows] .pl-action {
-  padding: 5px 10px;
-  gap: 2px;
-}
-.pl-inner[data-rows] .pl-node-cap,
-.pl-inner[data-horizontal="true"][data-compact="true"] .pl-action code {
-  display: none;
-}
-
 .pl-plot .pl-scroll {
   height: 0;
   min-height: 0;
@@ -1487,33 +1481,6 @@
 .pl-status [data-status="failed"] {
   color: var(--caution);
 }
-.pl-plot[data-machine="true"] .pl-block .pl-action {
-  background:
-    radial-gradient(ellipse at 0 0, color-mix(in srgb, var(--a) 8%, transparent), transparent 63%),
-    linear-gradient(
-      122deg,
-      color-mix(in srgb, var(--surface), white 3%) 4%,
-      var(--surface) 65%,
-      color-mix(in srgb, var(--surface), var(--c) 6%)
-    );
-}
-.pl-plot[data-machine="true"] .pl-block:is([data-end="true"], [data-active="true"]) .pl-action {
-  background: linear-gradient(
-    135deg,
-    color-mix(in srgb, var(--surface), var(--a) 15%),
-    var(--surface) 65%,
-    color-mix(in srgb, var(--surface), var(--c) 15%)
-  );
-}
-.pl-workspace .pl-plot .pl-block[data-end="true"] {
-  box-shadow: 0 0 16px color-mix(in srgb, var(--a) 17%, transparent);
-}
-.pl-plot .pl-action code {
-  font-size: 12px;
-}
-.pl-action:focus-visible {
-  outline-offset: 1px;
-}
 @container atlas (min-width:975px) {
   .pl-console {
     border-bottom: 1px solid var(--rule);
@@ -1553,22 +1520,7 @@
     display: none;
   }
 }
-.pl-plot .pl-inner .pl-action {
-  padding-block: 6px;
-}
-.pl-plot[data-compact="true"] .pl-node-cap {
-  flex-shrink: 0;
-}
-.pl-plot[data-compact="true"] .pl-action strong {
-  flex-shrink: 0;
-}
-.pl-plot[data-machine="true"] .pl-action strong {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  display: block;
-}
-@container atlas (min-width:811px) and (max-width:1040px) {
+@container atlas (max-width:1040px) {
   .pl-plot[data-machine="true"] .pl-action {
     padding-inline: 10px;
   }
@@ -1576,6 +1528,7 @@
     font-size: 14px;
   }
   .pl-unit-info {
+    gap: 5px;
     font-size: 11px;
   }
 }
@@ -1623,10 +1576,6 @@
   .pl-trace span {
     display: none;
   }
-  .pl-unit-info {
-    font-size: 11px;
-    gap: 5px;
-  }
 }
 @container atlas (max-width:490px) {
   .pl-heading small,
@@ -1666,11 +1615,5 @@
   }
   .pl-status-message {
     white-space: nowrap;
-  }
-  .pl-plot[data-machine="true"] .pl-action {
-    padding-inline: 10px;
-  }
-  .pl-plot[data-machine="true"] .pl-action strong {
-    font-size: 14px;
   }
 }

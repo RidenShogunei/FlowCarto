@@ -20,7 +20,7 @@ export function reviewTargets(atlas: LogicAtlas, full: BusinessChanges) {
       for (const n of nodes) {
         if (direct.some((t) => t.id === n.id)) continue;
         if (n.evidence.some((r) => r.file === after.file && r.line <= after.endLine && r.endLine >= after.line))
-          direct.push({ id: n.id!, title: n.title, why: "当前图的源码依据覆盖本轮改动" });
+          direct.push({ id: n.id!, title: n.title, why: "当前图的源码依据覆盖这处改动" });
       }
     }
     const possible = item.possible.flatMap(match);
@@ -33,6 +33,7 @@ export function reviewTargets(atlas: LogicAtlas, full: BusinessChanges) {
       explanation: note && {
         ...note,
         patch: undefined,
+        judgments: undefined,
         parent: parent && parent.length === 1 ? parent[0].id : undefined,
       },
     };

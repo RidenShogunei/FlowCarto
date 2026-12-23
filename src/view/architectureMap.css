@@ -1,117 +1,182 @@
-.am .pl-plot[data-condensed] .pl-block .pl-action {
-  gap: 2px;
-  padding: 5px 10px;
-}
-.am .pl-plot[data-condensed] .pl-action strong {
-  font-size: 14px;
-  line-height: 1.25;
-}
-.am .pl-plot[data-condensed] .pl-action .pl-meaning {
-  font-size: 12px;
-  line-height: 1.35;
-}
-.am .pl-plot [data-relation="evaluates"] .pl-wire {
-  stroke-dasharray: 6 4;
-}
-.am .pl-plot [data-relation="shares"] .pl-wire {
-  stroke-dasharray: 2 4;
-}
 .am {
+  position: relative;
   flex: 1;
   display: flex;
   min-width: 0;
   min-height: 0;
   flex-direction: column;
-  gap: 7px;
+  gap: 8px;
   container-type: inline-size;
 }
 .am-head,
 .am-path {
   display: flex;
   align-items: center;
-  gap: 6px;
   flex-wrap: wrap;
+  gap: 6px;
 }
 .am-head strong {
-  color: var(--ink);
   margin-right: auto;
-  font-weight: 600;
+  color: var(--ink);
   font-size: 13px;
+  font-weight: 600;
 }
-.am small {
+.am-head small {
+  margin-inline-start: 6px;
   color: var(--muted);
   font-size: 11px;
   font-weight: 400;
-  padding-inline-start: 4px;
 }
-.am-head button,
-.am-head select,
-.am-detail button,
-.am-path button,
+.am-head :is(button, select),
+.am-detail > button,
 button.am-path {
+  min-height: 26px;
+  max-width: 100%;
+  padding: 3px 9px;
   border: 1px solid var(--rule);
+  border-radius: 6px;
   background: var(--surface);
   color: var(--text);
-  padding: 4px 8px;
   font: inherit;
   font-size: 12px;
-  border-radius: 5px;
-  cursor: pointer;
-  max-width: 100%;
   text-align: left;
 }
-.am-head button:hover,
-.am-path button:hover,
-.am-detail button:hover {
+.am-head :is(button, select):hover,
+.am-detail > button:hover,
+button.am-path:hover {
   border-color: var(--accent);
-  color: var(--accent-hi);
+  color: var(--accent);
 }
 .am .am-news {
-  color: var(--changed-wire);
-  background: var(--changed-well);
+  color: var(--pl-changed);
+  border-color: color-mix(in srgb, var(--pl-changed) 35%, var(--rule));
+  background: color-mix(in srgb, var(--pl-changed) 12%, var(--surface));
 }
 .am .am-warn {
   color: var(--caution);
+  border-color: color-mix(in srgb, var(--caution) 35%, var(--rule));
   background: var(--caution-well);
 }
 .am-path button {
+  padding: 2px 5px;
+  border: 0;
+  border-radius: 5px;
   background: transparent;
   color: var(--accent);
-  border: 0;
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+}
+.am-path button:hover {
+  background: var(--accent-well);
 }
 .am-detail {
-  padding: 10px 12px;
-  border: 1px solid var(--rule);
-  border-radius: 7px;
-  background: var(--surface);
-  overflow: auto;
-  max-height: 220px;
-  flex-shrink: 0;
   display: grid;
-  gap: 6px;
+  gap: 8px;
+  max-height: 220px;
+  padding: 10px 12px;
+  overflow: auto;
+  scrollbar-width: thin;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
   font-size: 12px;
   line-height: 1.6;
   overflow-wrap: anywhere;
 }
-.am-detail article {
+.am-detail[data-module="true"] {
+  position: absolute;
+  z-index: 4;
+  top: 38px;
+  right: 6px;
+  width: min(430px, calc(100% - 12px));
+  max-height: calc(100% - 50px);
+  box-shadow: 0 8px 24px var(--shadow);
+  overscroll-behavior: contain;
+}
+.am-detail[data-module="true"] .am-head {
+  position: sticky;
+  top: -10px;
+  background: var(--surface);
   padding: 6px 0;
+}
+.am-detail article .am-review {
+  justify-self: start;
+  color: var(--ink);
+  font-weight: 600;
+}
+.am-detail > button {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+}
+.am-detail .am-head button {
+  min-height: 22px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted);
+}
+.am-detail .am-head button:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.am-detail small {
+  color: var(--muted);
+  font-size: 11px;
+}
+.am-detail article {
+  display: grid;
+  gap: 2px;
+  padding-top: 8px;
   border-top: 1px solid var(--rule);
 }
 .am-detail article button {
+  padding: 0;
   border: 0;
-  padding-inline: 0;
+  background: none;
   color: var(--accent);
+  font: inherit;
+  text-align: left;
   overflow-wrap: anywhere;
 }
-.am .pl-action strong {
-  font-size: 14px;
+.am-detail article button:hover {
+  text-decoration: underline;
 }
-.am .pl-action .pl-meaning {
-  font-size: 12px;
-  line-height: 1.5;
+.am-detail article small {
+  color: var(--lc-risk, var(--caution));
 }
-.am .pl-block:not([data-changed="true"]) .pl-node-cap {
+/* Keep the relation pattern on inactive links. */
+.am .pl-plot .pl-lines [data-integration] .pl-wire:not(.active) {
+  stroke: var(--pl-changed);
+  stroke-width: 1.6;
+  opacity: 0.8;
+}
+.am .pl-plot .pl-label[data-integration]:not(.active):not(:hover) {
+  color: var(--lc-risk, var(--caution));
+  border-color: color-mix(in srgb, var(--lc-risk, var(--caution)) 40%, var(--rule));
+}
+.am-detail details summary {
+  color: var(--muted);
+  cursor: pointer;
+}
+.am-detail details button {
+  border: none;
+  background: var(--paper);
   color: var(--accent);
+  padding: 4px 8px;
+  text-align: left;
+}
+.am-scope-title {
+  color: var(--muted);
+  font-size: 12px;
+}
+.am .pl-plot [data-relation="evaluates"] .pl-wire {
+  stroke-dasharray: 6 4;
+}
+.am .pl-plot [data-relation="shares"] .pl-wire {
+  stroke-dasharray: 2 4;
 }
 .am .pl-plot {
   min-height: 300px;
@@ -129,5 +194,10 @@ button.am-path {
   }
   .am-detail {
     max-height: 160px;
+  }
+  .am-detail[data-module="true"] {
+    top: auto;
+    bottom: 8px;
+    max-height: 75%;
   }
 }

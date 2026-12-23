@@ -1,3 +1,5 @@
+import { ImpactNotes } from "./impactNotes";
+import { signals } from "./changeScope";
 import { AnalysisProgress, ReviewDetails, reviewStages } from "./reviewTiming";
 import type { BusinessChanges, BusinessChange, ChangeTarget } from "../businessChanges";
 import { candidates, factSummary, localRuleText, visibleFact, type Topic } from "../changeTopics";
@@ -17,19 +19,15 @@ export function changeFlags(topics: Topic[], includeImpacts = false, recent = fa
     for (const item of topic.items) {
       if (item.attachment?.external) continue;
       const patch = item.explanation?.patch;
-      if (patch && showBranches) {
-        const parts = patch.anchor.split("/");
-        for (let i = 2; i <= parts.length; i++)
-          mark(
-            parts.slice(0, i).join("/"),
-            "candidate",
-            item,
-            "接入「" + item.explanation!.title + "」",
-            "分支接入",
-          );
-        for (const effect of patch.impacts) mark(effect.id, "possible", item, effect.reason, "可能影响");
-        if (!includeImpacts) continue;
-      }
+      if (!recent)
+        for (const s of signals(item)) {
+          if (patch && !showBranches && (s.id === patch.anchor || patch.impacts.some((t) => t.id === s.id)))
+            continue;
+          const parts = s.id.split("/");
+          for (let i = 2; i <= parts.length; i++)
+            mark(parts.slice(0, i).join("/"), s.step ? "candidate" : "possible", item, s.detail, s.label);
+        }
+      if (patch && showBranches && !includeImpacts && !recent) continue;
       const fact = visibleFact(item, recent);
       const paired =
         fact?.predicate &&
@@ -39,6 +37,15 @@ export function changeFlags(topics: Topic[], includeImpacts = false, recent = fa
         const direct = item.direct.includes(target);
         const candidate = target.candidate || target.id === topic?.anchor?.id;
         const caller = fact && target.site;
+        if (!direct && item.explanation?.judgments?.some((j) => j.status === "excluded" && j.id === target.id))
+          continue;
+        if (
+          !includeImpacts &&
+          !direct &&
+          (target.why === "所属模块，具体规则待核对" ||
+            (target.candidate && (target.gap !== undefined || item.explanation?.parent === target.id)))
+        )
+          continue;
         if (
           !includeImpacts &&
           !direct &&
@@ -55,7 +62,7 @@ export function changeFlags(topics: Topic[], includeImpacts = false, recent = fa
             : caller
               ? (topic.anchor ? "关联「" + topic.anchor.title + "」" : "关联调用") + " · 需复核"
               : undefined);
-        const badge = direct ? fact?.label : undefined;
+        const badge = direct ? fact?.label : caller ? "调用待核对" : undefined;
         const parts = target.id.split("/");
         mark(target.id, direct ? "direct" : kind, item, caption, badge);
         const parent = direct && caption ? target.title + " · " + caption : caption;
@@ -713,6 +720,7 @@ export function ChangeDetail({
               ))}
             </div>
           )}
+          {!recent && <ImpactNotes item={item} showCalls={false} />}
           {direct.length > 0 && (
             <div>
               <h4>直接改动</h4>
@@ -721,7 +729,7 @@ export function ChangeDetail({
           )}
           {links.length > 0 && (
             <div>
-              <h4>关联与可能影响 · 需核对</h4>
+              <h4>调用与关联线索</h4>
               {links.map((t) => (
                 <div className="lc-related" key={t.id}>
                   {target(t)}

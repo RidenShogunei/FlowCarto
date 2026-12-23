@@ -15,6 +15,10 @@ import type { Revision } from "./session";
 const pack = promisify(gzip),
   unpack = promisify(gunzip);
 const maxBytes = 128 * 1024 * 1024;
+const saveAttempts = process.platform === "win32" ? 5 : 3;
+const saveRetryMs = process.platform === "win32" ? 40 : 10;
+const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
 export type StoredMap = {
   serviceKey?: string;
   baseline: Pick<Revision, "id" | "createdAt" | "files" | "inventory">;
@@ -102,6 +106,7 @@ export class LocalCache<T> {
   private waiting?: T;
   private active?: Promise<void>;
   private previous?: string;
+  private saveFailed = false;
   constructor(
     private key: string,
     protected readonly notify: (error?: string, time?: number) => void,
@@ -136,32 +141,59 @@ export class LocalCache<T> {
     this.waiting = map;
     if (!this.active) this.active = this.drain();
   }
+  private async persist(map: T): Promise<boolean> {
+    const temp = this.path + "." + randomUUID() + ".tmp";
+    try {
+      const json = JSON.stringify({ format: 1, key: this.key, map });
+      if (Buffer.byteLength(json) > maxBytes) throw Error();
+      const hash = digest(json);
+      if (hash === this.previous) {
+        if (this.saveFailed) this.notify(undefined, Date.now());
+        return true;
+      }
+      const compressed = await pack(json, { level: 3 });
+      const bytes =
+        process.platform === "win32"
+          ? Buffer.from(await protect(compressed.toString("base64"), "Protect", this.key), "base64")
+          : compressed;
+      // Retry short-lived sharing violations without recompressing or invoking
+      // the Windows protection subprocess again for the same snapshot.
+      for (let attempt = 1; ; attempt++) {
+        try {
+          await mkdir(this.dir, { recursive: true, mode: 0o700 });
+          await writeFile(temp, bytes, { mode: 0o600, flag: "wx" });
+          await rename(temp, this.path);
+          break;
+        } catch (error) {
+          const code = (error as NodeJS.ErrnoException).code;
+          if (
+            attempt >= saveAttempts ||
+            !code ||
+            !["EBUSY", "EPERM", "EACCES", "EMFILE", "ENFILE", "EAGAIN"].includes(code)
+          )
+            throw error;
+          await rm(temp, { force: true }).catch(() => {});
+          await pause(saveRetryMs * attempt);
+          if (this.waiting) return false;
+        }
+      }
+      this.previous = hash;
+      this.notify(undefined, Date.now());
+      return true;
+    } catch {
+      await rm(temp, { force: true }).catch(() => {});
+      return false;
+    }
+  }
   private async drain() {
     // Collapse progress bursts; a late write can never overtake its successor.
     await Promise.resolve();
+    const failed = "本地" + this.label + "保存失败，当前画布仍可使用。";
     while (this.waiting) {
       const map = this.waiting;
       this.waiting = undefined;
-      const temp = this.path + "." + randomUUID() + ".tmp";
-      try {
-        const json = JSON.stringify({ format: 1, key: this.key, map });
-        if (Buffer.byteLength(json) > maxBytes) throw Error();
-        const hash = digest(json);
-        if (hash === this.previous) continue;
-        const compressed = await pack(json, { level: 3 });
-        const bytes =
-          process.platform === "win32"
-            ? Buffer.from(await protect(compressed.toString("base64"), "Protect", this.key), "base64")
-            : compressed;
-        await mkdir(this.dir, { recursive: true, mode: 0o700 });
-        await writeFile(temp, bytes, { mode: 0o600, flag: "wx" });
-        await rename(temp, this.path);
-        this.previous = hash;
-        this.notify(undefined, Date.now());
-      } catch {
-        await rm(temp, { force: true }).catch(() => {});
-        this.notify("本地" + this.label + "保存失败，当前画布仍可使用。");
-      }
+      this.saveFailed = !(await this.persist(map));
+      if (this.saveFailed && !this.waiting) this.notify(failed);
     }
     this.active = undefined;
   }

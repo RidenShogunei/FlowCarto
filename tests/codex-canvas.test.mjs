@@ -76,13 +76,20 @@ test(
     assert.notEqual(currentDesign.revision, before.revision);
     assert.match((await save("stale")).error, /其他进程更新/);
     assert.deepEqual(await (await request("/design")).json(), currentDesign);
-    let serial = -1;
+    let serial = -1,
+      revision = -1;
     async function next() {
       const result = await (await request("/updates?since=" + serial)).json();
       assert.ok(result.serial > serial);
       assert.equal(result.error, undefined);
       serial = result.serial;
-      return result.snapshot ?? next();
+      // Evidence can complete independently, without a file change.
+      if (result.business?.evidenceReport)
+        assert.equal(result.business.evidenceReport.revision, result.snapshot.revision);
+      if (!result.snapshot || result.snapshot.revision === revision) return next();
+      assert.ok(result.snapshot.revision > revision);
+      revision = result.snapshot.revision;
+      return result.snapshot;
     }
     assert.equal((await request("/business/enable", { method: "POST", headers: {} })).status, 403);
     assert.equal((await request("/business/enable")).status, 404);
@@ -102,6 +109,22 @@ test(
     await writeFile(src, current);
     const modified = await next();
     assert.equal(entry(modified).change, "修改");
+    let decision;
+    for (;;) {
+      const update = await (await request("/updates")).json();
+      const evidence = update.business?.evidenceReport;
+      if (evidence?.revision === modified.revision && !evidence.pending) {
+        decision = evidence.decisions?.rows.find((r) => r.source.file === file);
+        break;
+      }
+      await new Promise((r) => setTimeout(r, 80));
+    }
+    assert.match(decision.change, /99.*129/);
+    assert.ok(decision.callers.length);
+    assert.equal(
+      (await request("/business/decision/" + start.revision + "/" + decision.key, { method: "POST" })).status,
+      409,
+    );
     assert.equal((await source(start.revision)).status, 409);
     assert.deepEqual(await (await source(modified.revision)).json(), { original, current });
     await rm(src);

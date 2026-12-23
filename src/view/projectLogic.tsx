@@ -1,3 +1,4 @@
+import { EvidencePanel } from "./evidencePanel";
 import { useReview } from "./useReview";
 import { useDesign } from "./designBridge";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -133,6 +134,8 @@ export function ProjectLogic({ data, model, live, send, configure }: Props) {
   }, [reportAtlas, hidden, localOnly, choices, data.revision, flow]);
   const [route, selectRoute] = useState<string>();
   const [diagram, showDiagram] = useState(true);
+  const supplement = (revision: number, key: string | number) =>
+    model && send({ type: "decisionReview", revision, key, target: model.target });
   const [trace, traceRoute] = useState<string>();
   const [handoffs, setHandoffs] = useState(false);
   const [wide, widen] = useState(false);
@@ -911,6 +914,19 @@ export function ProjectLogic({ data, model, live, send, configure }: Props) {
         </ul>
       )}
 
+      {live && !atlas?.layers.project?.architecture && (
+        <EvidencePanel
+          report={model?.evidenceReport}
+          supplement={supplement}
+          locate={(file, line = 1) =>
+            send({
+              type: "source",
+              revision: data.revision,
+              ref: { file, line, endLine: line, revision: data.revision },
+            })
+          }
+        />
+      )}
       {live && (!atlas || (!fresh && !tracking)) && (
         <LiveSources data={data} selection={{ scope, paths }} send={send} />
       )}
@@ -1245,7 +1261,7 @@ export function ProjectLogic({ data, model, live, send, configure }: Props) {
                       : "这份结果只包含流程。重新分析可生成项目架构。"}
                 </div>
               )}
-              {tracking && (
+              {tracking && (!parent || filtered) && (
                 <LayerNotice
                   summary={summary}
                   filtered={filtered?.title}
@@ -1295,7 +1311,11 @@ export function ProjectLogic({ data, model, live, send, configure }: Props) {
                   ) : (
                     <LogicPlot
                       key={key}
+                      projectLayer={atlas.layers.project}
+                      reviewParent={parent}
                       design={design}
+                      evidenceReport={model?.evidenceReport}
+                      supplement={supplement}
                       changes={tracking}
                       review={review}
                       locateFile={(file, line = 1) =>

@@ -33,7 +33,7 @@
 }
 .rb-counts span[data-state="new"],
 .rb-counts span[data-state="again"] {
-  color: var(--changed-wire);
+  color: var(--accent);
 }
 .rb-counts span[data-state="todo"] {
   color: var(--caution);
@@ -90,17 +90,17 @@
   color: var(--muted);
 }
 .rb-head button[data-accent="true"] {
-  color: var(--changed-wire);
-  background: var(--changed-well);
-  border-color: color-mix(in srgb, var(--changed-wire) 32%, var(--rule));
+  color: var(--accent);
+  background: var(--accent-well);
+  border-color: var(--strong-rule);
 }
 .rb-head button[data-warn="true"] {
   color: var(--caution);
   background: var(--caution-well);
 }
 .rb-pick {
-  min-width: 0;
-  flex: none;
+  min-width: min(156px, 100%);
+  flex: 1 1 170px;
   max-width: 100%;
 }
 .rb-pick select {
@@ -245,9 +245,9 @@
   align-items: center;
 }
 .rb-actions .rb-primary {
-  color: var(--changed-wire);
-  background: var(--changed-well);
-  border-color: color-mix(in srgb, var(--changed-wire) 32%, var(--rule));
+  color: var(--accent);
+  background: var(--accent-well);
+  border-color: var(--strong-rule);
 }
 .rb-actions button[data-warn="true"] {
   color: var(--caution);
@@ -277,6 +277,85 @@
   border-radius: 7px;
   text-align: center;
   font-size: 12px;
+}
+.rb-scope {
+  display: flex;
+  flex-direction: column;
+  max-height: min(25vh, 220px);
+  overflow: auto;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--surface);
+}
+.rb-scope button {
+  font: inherit;
+  cursor: pointer;
+  border: none;
+  color: var(--text);
+  background: none;
+  text-align: left;
+  padding: 8px 12px;
+}
+.rb-scope .rb-scope-toggle {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  align-items: center;
+  position: sticky;
+  top: 0;
+  background: var(--surface);
+  color: var(--muted);
+}
+.rb-scope-toggle span:last-child {
+  margin-left: auto;
+  color: var(--accent);
+}
+.rb-scope b {
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+}
+.rb-scope .rb-scope-row {
+  display: grid;
+  grid-template-columns: auto minmax(80px, 0.6fr) minmax(100px, 2fr) minmax(100px, 0.8fr);
+  gap: 6px 14px;
+  align-items: center;
+  border-top: 1px solid var(--rule);
+}
+.rb-scope-row > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rb-scope-row span:first-child {
+  max-width: 155px;
+  color: var(--muted);
+}
+.rb-scope-row code {
+  text-align: right;
+  color: var(--accent);
+}
+.rb-scope button:is(:hover, :focus-visible) {
+  background: var(--accent-well);
+}
+.rb-judgments p {
+  margin: 6px 0;
+  color: var(--text);
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+.rb-judgments small {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+}
+@container (max-width:740px) {
+  .rb-scope .rb-scope-row {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr);
+  }
+  .rb-scope-row code {
+    text-align: left;
+  }
 }
 @container (max-width: 520px) {
   .rb-nav {

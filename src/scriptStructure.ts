@@ -104,11 +104,97 @@ export function scriptStructure(
         : 1,
     };
   }
+  function callSource(file: ts.SourceFile, node: ts.Node): SourceRef {
+    const start = file.getLineAndCharacterOfPosition(node.getStart(file));
+    const end = file.getLineAndCharacterOfPosition(node.getEnd());
+    return {
+      file: file.fileName.slice(1),
+      line: start.line + 1,
+      endLine: end.line + 1,
+      column: start.character,
+      endColumn: end.character,
+    };
+  }
   const compact = (node: ts.Node, file: ts.SourceFile) => node.getText(file).replace(/\s+/g, " ").slice(0, 150);
   function definition(symbol: ts.Symbol | undefined) {
     return (
       symbol && (symbol.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol).valueDeclaration
     );
+  }
+  function indexedSource(file: ts.SourceFile) {
+    return sources.has(file.fileName) && !/\.d\.ts$/i.test(file.fileName);
+  }
+  function signatureSurface(node: ts.Node) {
+    return (
+      ts.isMethodSignature(node) ||
+      ts.isCallSignatureDeclaration(node) ||
+      ts.isConstructSignatureDeclaration(node) ||
+      ts.isIndexSignatureDeclaration(node) ||
+      ts.isFunctionTypeNode(node) ||
+      ts.isTypeLiteralNode(node)
+    );
+  }
+  function isAbstractMember(node: ts.Node) {
+    return (
+      (ts.isMethodDeclaration(node) || ts.isFunctionDeclaration(node)) &&
+      !!node.modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.AbstractKeyword)
+    );
+  }
+  function bodyDecl(symbol: ts.Symbol) {
+    const root = symbol.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol;
+    return root.declarations?.find(
+      (item): item is ts.FunctionLikeDeclaration => ts.isFunctionLike(item) && "body" in item && !!item.body,
+    );
+  }
+  function implementationOf(decl: ts.Declaration) {
+    const name = ts.isFunctionLike(decl) || ts.isMethodSignature(decl) ? decl.name : undefined;
+    const symbol = checker.getSymbolAtLocation(name ?? decl);
+    if (!symbol) return decl;
+    return bodyDecl(symbol) ?? decl;
+  }
+  function executableDecl(decl: ts.Node | undefined, attempt = new Set<ts.Node>()): ts.Node | undefined {
+    if (!decl || attempt.has(decl)) return;
+    attempt.add(decl);
+    if (!indexedSource(decl.getSourceFile()) || signatureSurface(decl) || isAbstractMember(decl)) return;
+    if (ts.isArrowFunction(decl)) return decl;
+    if (ts.isFunctionLike(decl)) {
+      if ("body" in decl && decl.body) return decl;
+      const impl = implementationOf(decl as ts.FunctionLikeDeclaration);
+      return impl !== decl && ts.isFunctionLike(impl) && "body" in impl && impl.body ? impl : undefined;
+    }
+    if (ts.isVariableDeclaration(decl)) {
+      return decl.initializer ? executableDecl(decl.initializer, attempt) && decl : undefined;
+    }
+    if (ts.isPropertyAssignment(decl) || ts.isPropertyDeclaration(decl)) {
+      return decl.initializer ? executableDecl(decl.initializer, attempt) && decl : undefined;
+    }
+    if (ts.isShorthandPropertyAssignment(decl)) {
+      return executableDecl(definition(checker.getSymbolAtLocation(decl.name)), attempt);
+    }
+    return;
+  }
+  function ambiguousUnionCall(call: ts.CallExpression) {
+    const type = checker.getTypeAtLocation(call.expression);
+    if (!type.isUnion()) return false;
+    let members = 0;
+    for (const part of type.types) {
+      if (part.getCallSignatures().length) members++;
+    }
+    return members > 1;
+  }
+  function callEndpoint(call: ts.CallExpression, symbol: ts.Symbol | undefined) {
+    const attempt = new Set<ts.Node>();
+    const tryDecl = (decl: ts.Node | undefined) => {
+      if (!decl || attempt.has(decl)) return;
+      const impl =
+        ts.isFunctionLike(decl) || ts.isMethodSignature(decl) ? implementationOf(decl as ts.Declaration) : decl;
+      return executableDecl(impl, attempt) ?? executableDecl(decl, attempt);
+    };
+    if (ambiguousUnionCall(call)) return;
+    const fromSignature = tryDecl(checker.getResolvedSignature(call)?.getDeclaration());
+    if (fromSignature) return fromSignature;
+    const root = symbol && (symbol.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol);
+    return tryDecl(root && bodyDecl(root)) ?? tryDecl(root?.valueDeclaration) ?? tryDecl(definition(symbol));
   }
   function conditionsAt(node: ts.Node, file: ts.SourceFile) {
     const conditions: string[] = [];
@@ -352,14 +438,19 @@ export function scriptStructure(
           first &&
           ts.isStringLiteralLike(first) &&
           (callee.kind === ts.SyntaxKind.ImportKeyword ||
-            (ts.isIdentifier(callee) && callee.text === "require" && !symbol))
+            (ts.isIdentifier(callee) && callee.text === "require" && !symbol?.declarations?.length))
         ) {
           link(first, "import");
-        } else if (symbol) {
-          const endpoint = definition(symbol);
+        } else {
+          const endpoint = callEndpoint(node, symbol);
           const destination = endpoint?.getSourceFile();
-          if (endpoint && destination && sources.has(destination.fileName)) {
-            const callable = ts.isVariableDeclaration(endpoint) ? endpoint.initializer : endpoint;
+          if (endpoint && destination && indexedSource(destination)) {
+            const callable =
+              ts.isVariableDeclaration(endpoint) ||
+              ts.isPropertyAssignment(endpoint) ||
+              ts.isPropertyDeclaration(endpoint)
+                ? endpoint.initializer
+                : endpoint;
             const args = node.arguments.map((arg, i) => {
               const parameter =
                 callable && ts.isFunctionLike(callable)
@@ -383,7 +474,7 @@ export function scriptStructure(
                 ? "(" + compact(first, file) + ")"
                 : "");
             links.push({
-              source: position(file, node),
+              source: callSource(file, node),
               target: position(destination, endpoint),
               kind: "call",
               flow: inspectCall(node, callable),
@@ -391,6 +482,23 @@ export function scriptStructure(
               conditions: conditionsAt(node, file),
               details: args,
               proofs: proofs.length ? proofs : undefined,
+            });
+          } else if (
+            symbol?.declarations?.some(
+              (d) =>
+                sources.has(d.getSourceFile().fileName) &&
+                (signatureSurface(d) ||
+                  isAbstractMember(d) ||
+                  ambiguousUnionCall(node) ||
+                  ts.isFunctionDeclaration(d)),
+            )
+          ) {
+            links.push({
+              kind: "call",
+              source: callSource(file, node),
+              unresolved: true,
+              label: compact(node.expression, file),
+              details: ["类型声明或多个签名无法确定可执行实现"],
             });
           }
         }

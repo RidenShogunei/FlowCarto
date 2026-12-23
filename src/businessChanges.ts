@@ -1,3 +1,4 @@
+import { reviewChoices, type Judgment } from "./businessJudgment";
 import type { ReviewPhase, ReviewTiming } from "./reviewClock";
 import { PatchContext, graphInput, type PatchPlan, type PatchScope } from "./businessPatch";
 import { fileFacts, type BusinessFact } from "./businessFacts";
@@ -80,6 +81,7 @@ export type BusinessChange = {
     parentTitle?: string;
     added?: boolean;
     patch?: PatchPlan;
+    judgments?: Judgment[];
   };
 };
 export type BusinessChanges = {
@@ -109,7 +111,7 @@ export type BusinessChanges = {
   };
   status?: "waiting" | "reading" | "done" | "failed";
 };
-export type LocalQuestion = { key: string; input: string; hash: string; graph?: PatchScope };
+export type LocalQuestion = { key: string; input: string; hash: string; legacyHash?: string; graph?: PatchScope };
 type NodeEntry = { id: string; node: BusinessNode };
 type Index = ReturnType<typeof collectStructures>;
 
@@ -635,7 +637,7 @@ export class BusinessBaseline {
           !large && !masked && !attachment && !missing.length && !current.inventory?.byteLimitReached
             ? patches.forChange(item, updated)
             : undefined;
-        const input = JSON.stringify({
+        const request = {
           file,
           before: left,
           after: right,
@@ -648,8 +650,19 @@ export class BusinessBaseline {
           ...(constants.length ? { previousDeclarations: constants } : {}),
           direct: item.direct.slice(0, 5).map((t) => t.title),
           candidates,
+        };
+        const review =
+          large || masked || attachment || missing.length || current.inventory?.byteLimitReached
+            ? []
+            : reviewChoices(item, graph);
+        const input = JSON.stringify(review.length ? { ...request, review } : request);
+        questions.push({
+          key,
+          input,
+          hash: digest(input),
+          legacyHash: review.length ? digest(JSON.stringify(request)) : undefined,
+          graph,
         });
-        questions.push({ key, input, hash: digest(input), graph });
       }
     }
     assignTopics(items, hints);

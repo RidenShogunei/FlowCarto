@@ -1,3 +1,4 @@
+import { composeName } from "./evidenceWorker";
 import { execFile } from "node:child_process";
 import * as path from "node:path";
 import { Worker } from "node:worker_threads";
@@ -162,6 +163,7 @@ export class WorkspaceAnalysis implements vscode.Disposable {
     private readonly onChange: () => void,
     private readonly diagnostics: ScanDiagnostics,
     private readonly cache?: WorkspaceCache,
+    private readonly refreshConfig?: () => void,
   ) {
     this.pythonIndex = new PythonArchitecture(
       vscode.Uri.joinPath(context.extensionUri, "analyzer", "analyze.py").fsPath,
@@ -245,6 +247,10 @@ export class WorkspaceAnalysis implements vscode.Disposable {
   }
 
   private schedule(reason: CaptureReason, uri?: vscode.Uri, inventory = false) {
+    if (uri && composeName.test(uri.path?.split("/").at(-1) ?? "")) {
+      this.refreshConfig?.();
+      return;
+    }
     if (this.disposed) return;
     if (uri) {
       const relative = path.relative(this.folder.uri.fsPath, uri.fsPath);

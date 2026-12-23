@@ -1,3 +1,4 @@
+import { composeName } from "./evidenceWorker";
 declare const FLOWCARTO_ICON: string;
 import { reviews } from "./reviewStore";
 import { readDesign, saveDesign } from "./designStore";
@@ -38,6 +39,7 @@ async function monitor(root: string) {
     220,
     (map) => cache.write({ ...map, serviceKey }),
     () => readDesign(root).design.guidance,
+    { root, analyzer: join(__dirname, "analyzer") },
   );
   const cache = new CanvasCache(workerData.projectKey, (error, time) => ai.cacheStatus(error, time));
   const index = new CanvasIndex(workerData.projectKey, (message) =>
@@ -260,6 +262,10 @@ async function monitor(root: string) {
   try {
     const watcher = watch(root, { recursive: true }, (_, name) => {
       const path = name?.replaceAll("\\", "/");
+      if (path && composeName.test(path)) {
+        ai.evidenceQueue?.refresh();
+        return;
+      }
       if (
         !path ||
         path === ".git/index" ||
@@ -295,6 +301,7 @@ async function monitor(root: string) {
       .then(async () => {
         if (action === "shutdown") {
           closing = true;
+          ai.evidenceQueue?.dispose();
           ai.pause(false);
           await Promise.all([cache.flush(), index.flush()]);
           process.exit(0);
@@ -321,7 +328,9 @@ async function monitor(root: string) {
             }
           }
         } else if (action?.type === "round") ai.startRound(action.revision);
-        else if (action?.type === "sourceMode") ai.setFullSource(action.enabled);
+        else if (action?.type === "decisionReview") {
+          void ai.reviewDecision(action.revision, action.key, action.profile);
+        } else if (action?.type === "sourceMode") ai.setFullSource(action.enabled);
         else if (action === "retry") ai.retryNotes();
         else if (action?.type === "enable") {
           selected = action.profile;
@@ -397,7 +406,7 @@ async function serve(root: string) {
         | (Result & { business: BusinessView })
         | { business: BusinessView; evidence?: Sources }
         | { error: string }
-        | { indexError: string }
+        | { indexError: string | undefined }
         | { polling: true },
     ) => {
       if ("polling" in msg) {
@@ -477,6 +486,25 @@ async function serve(root: string) {
       await shutdown();
       res.once("finish", close);
       json(res, { stopped: true });
+      return;
+    }
+    const page = req.url?.match(/^\/business\/decision\/(\d+)\/(\d{1,6})$/);
+    if (page && req.method === "POST") {
+      if (state.snapshot?.revision !== Number(page[1])) return reject(409);
+      worker.postMessage({ type: "decisionReview", revision: Number(page[1]), key: Number(page[2]) });
+      json(res, { ok: true });
+      return;
+    }
+    const review = req.url?.match(/^\/business\/decision\/(\d+)\/([a-f0-9]{24})$/);
+    if (review && req.method === "POST") {
+      if (state.snapshot?.revision !== Number(review[1])) return reject(409);
+      const task = { type: "decisionReview", revision: Number(review[1]), key: review[2] };
+      try {
+        worker.postMessage({ ...task, profile: models.profile });
+      } catch {
+        worker.postMessage(task);
+      }
+      json(res, { ok: true });
       return;
     }
     const round = req.url?.match(/^\/business\/round\/(\d+)$/);

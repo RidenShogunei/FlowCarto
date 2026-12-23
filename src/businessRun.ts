@@ -22,7 +22,17 @@ import {
   type Focus,
 } from "./businessModel";
 
-type Checked = BusinessAnswer & { fingerprint: string; stable?: string };
+// Only record identifiers actually sent. An analysis finishing later must
+// never make the earlier model appear to have seen new relationships.
+function receipt(p: Packet) {
+  const pairs = (p.candidates ?? p.discovery?.alternatives ?? []).flatMap((c) =>
+    c.targets.map((t) => JSON.stringify([location(p.lines.get(c.site)!), location(p.lines.get(t)!)])),
+  );
+  const rows: Record<string, number[]> = Object.create(null);
+  for (const { file, line } of p.lines.values()) (rows[file] ??= []).push(line);
+  return { pairs, rows };
+}
+type Checked = BusinessAnswer & { sent?: ReturnType<typeof receipt>; fingerprint: string; stable?: string };
 export type BusinessState = {
   version: 1;
   tasks: Record<string, Checked>;
@@ -65,6 +75,14 @@ function branchKey(p: Packet, focus: Focus) {
     ...p,
     text: p.text.split("\n").map(id).join("\n"),
     lines: new Map([...p.lines].map(([key, ref]) => [id(key), ref])),
+    candidates: p.candidates?.map((c) => ({
+      ...c,
+      site: id(c.site),
+      targets: c.targets.map(id),
+      conditions: c.conditions.map(id),
+      support: c.support.map(id),
+      conflicts: c.conflicts.map(id),
+    })),
     decisions: p.decisions?.map((d) => ({ call: id(d.call), definition: id(d.definition) })),
   };
   return digest(JSON.stringify(messagesFor(canonical, focus)));
@@ -419,6 +437,7 @@ export class BusinessRun {
     const token = ++this.generation;
     const d: ModelDiagnostics = { startedAt: Date.now(), rounds: 0, retryCount: 0 };
     const checked = new Set<string>();
+    const preparedPackets = new Map<string, Packet>();
     const fails = new Map<string, number>(),
       repair = new Set<string>();
     const current = () => {
@@ -441,8 +460,9 @@ export class BusinessRun {
         return { report: this.report(), partial: false as const, diagnostics: { ...d } };
       }
       const { id, focus } = task;
-      const packet = this.prepare(task),
+      const packet = preparedPackets.get(id) ?? this.prepare(task),
         fingerprint = this.fingerprint(packet, task);
+      preparedPackets.set(id, packet);
       if (!packet.lines.size) {
         this.state.gaps[id] = "当前范围没有可核对的实现片段。";
         fails.set(id, 2);
@@ -472,6 +492,7 @@ export class BusinessRun {
       progress({ phase: "generating", message });
       // Show the packet as soon as it is prepared. It is not checkpointed
       // as a completed read until the provider has actually responded.
+      if (!focus) this.state.omitted = packet.omitted;
       const prepared = new Set(this.read);
       for (const ref of sent.lines.values()) prepared.add(ref.file);
       const preview = this.report();
@@ -529,7 +550,8 @@ export class BusinessRun {
       try {
         const answer = parseBusiness(result.content, sent, focus);
         if (answer.missing) throw Error("缺少依据 · " + answer.missing);
-        this.state.tasks[id] = { ...answer, fingerprint, stable };
+        this.state.tasks[id] = { ...answer, fingerprint, stable, sent: receipt(sent) };
+        preparedPackets.delete(id);
         delete this.state.gaps[id];
         this.stalled.delete(id);
       } catch (error) {

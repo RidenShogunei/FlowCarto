@@ -1,3 +1,4 @@
+import { EvidenceQueue } from "./evidenceWorker";
 import { localChanges, projectRules, ruleEdits, type RuleEdit } from "./canvasRules";
 import { randomUUID } from "node:crypto";
 import { sourceHash, cachedView, type StoredMap } from "./canvasCache";
@@ -61,6 +62,7 @@ const selection = { scope: "all" as const, paths: { include: [], exclude: [] } }
 // Keep the first verified map for comparison, even after a newer map replaces
 // the displayed one. Source reads always belong to the displayed map's revision.
 export class CanvasBusiness {
+  readonly evidenceQueue?: EvidenceQueue;
   private latest?: Revision;
   private shown?: Revision;
   private initial?: { revision: Revision; report: ModelReport };
@@ -69,6 +71,7 @@ export class CanvasBusiness {
   private automatic = false;
   private stamp?: { id: number; hash: string };
   private draft?: BusinessState;
+  private draftRevision?: Revision;
   private request?: AbortController;
   private timer?: NodeJS.Timeout;
   private watch: BusinessWatch;
@@ -85,7 +88,9 @@ export class CanvasBusiness {
     private delay = 220,
     private store?: (data: StoredMap) => void,
     private guidance: () => string = () => "",
+    engine?: { root: string; analyzer: string },
   ) {
+    if (engine) this.evidenceQueue = new EvidenceQueue(engine.root, engine.analyzer, () => this.emit());
     this.watch = new BusinessWatch(() => this.refreshNotes(), delay);
   }
   get evidence() {
@@ -98,8 +103,17 @@ export class CanvasBusiness {
     return this.latest;
   }
   get view() {
+    const currentDraft = this.draftRevision === this.latest && this.draft?.tasks.overview ? this.draft : undefined;
     return {
       ...this.state,
+      evidenceReport:
+        this.evidenceQueue?.view?.revision === this.latest?.id
+          ? this.evidenceQueue?.report(
+              currentDraft ?? this.checkpoint?.report.business,
+              !currentDraft && !!this.checkpoint && this.checkpoint.revision.id !== this.latest?.id,
+              this.watch.roundSource ? undefined : this.initial?.report.business,
+            )
+          : undefined,
       fullSource: this.watch.fullSource,
       changes: this.watch.state ?? this.early,
       depth: this.depth,
@@ -147,6 +161,7 @@ export class CanvasBusiness {
     this.latest = current;
     this.depth = data.depth;
     this.draft = data.draft ?? data.report.business;
+    this.draftRevision = base;
     this.state = {
       enabled: false,
       rounds: 0,
@@ -161,6 +176,7 @@ export class CanvasBusiness {
     };
     this.metrics(data.report);
     this.watch.adopt(this.initial.revision, this.initial.report, data.notes, round);
+    this.evidenceQueue?.schedule(current, selection, this.watch.roundSource ?? this.watch.baseline);
     this.automatic = data.follow;
     if (data.follow) {
       try {
@@ -187,6 +203,7 @@ export class CanvasBusiness {
     this.emit();
   }
   clear() {
+    this.evidenceQueue?.cancelReview();
     this.stopBuild();
     this.watch.cancel();
     this.watch = new BusinessWatch(() => this.refreshNotes(), this.delay);
@@ -201,6 +218,7 @@ export class CanvasBusiness {
       this.local =
       this.early =
         undefined;
+    this.draftRevision = undefined;
     this.depth = 1;
     this.state = { enabled: false, rounds: 0, verified: 0, tasks: 0 };
     this.emit({});
@@ -212,6 +230,14 @@ export class CanvasBusiness {
     this.emit();
     this.persist();
   }
+  async reviewDecision(revision: number, key: string | number, profile?: ModelProfile) {
+    // An explicit one-off request does not enable automatic analysis.
+    if (typeof key === "number") return this.evidenceQueue?.page(revision, key);
+    if (profile?.backend === "cli" && !this.profile) {
+      setCliWorkspaceTrust(() => !!this.profile || !!this.evidenceQueue?.reviewing);
+    }
+    await this.evidenceQueue?.supplement(revision, key, profile);
+  }
   retryNotes() {
     if (!this.profile || !this.latest || this.watch.state?.status !== "failed") return;
     this.watch.sync(this.latest, selection, this.profile);
@@ -222,6 +248,7 @@ export class CanvasBusiness {
     if (!current || current.id !== id || this.watch.state?.incomplete || this.watch.state?.index !== "ready")
       return;
     this.watch.startRound(current);
+    this.evidenceQueue?.schedule(current, selection, this.watch.roundSource ?? this.watch.baseline);
     this.watch.sync(current, selection, this.profile);
     this.persist();
     this.emit();
@@ -279,6 +306,7 @@ export class CanvasBusiness {
     this.state.busy = undefined;
   }
   pause(explicit = true) {
+    this.evidenceQueue?.cancelReview();
     if (explicit) this.automatic = false;
     this.stopBuild();
     this.profile = undefined;
@@ -329,6 +357,7 @@ export class CanvasBusiness {
   }
   update(revision: Revision) {
     this.latest = revision;
+    this.evidenceQueue?.schedule(revision, selection, this.watch.roundSource ?? this.watch.baseline);
     if (this.started && !this.initial) {
       const edits = ruleEdits(this.started, revision.files, revision.id);
       this.early = edits?.length ? localChanges(this.started.id, revision.id, edits) : undefined;
@@ -409,6 +438,7 @@ export class CanvasBusiness {
     else if (this.initial && this.checkpoint?.revision !== this.initial.revision) {
       this.checkpoint = this.initial;
       this.draft = this.initial.report.business;
+      this.draftRevision = this.initial.revision;
     }
     if (!this.profile || this.request || (this.state.retryBuild && !explicit)) return;
     if (!explicit && this.state.atlas?.layers.project?.architecture) {
@@ -506,6 +536,7 @@ export class CanvasBusiness {
     const current = () => this.request === cancel;
     const publish = (report: ModelReport, final = false) => {
       if (!current()) return;
+      this.draftRevision = rev;
       this.draft = carryInputs(run.snapshot(), previousDraft);
       this.metrics(report);
       if (!report.project || (!final && previous === this.state.verified)) {
@@ -576,7 +607,10 @@ export class CanvasBusiness {
       this.emit();
     } catch (error) {
       if (!current()) return;
-      if (run.snapshot().tasks.overview) this.draft = carryInputs(run.snapshot(), previousDraft);
+      if (run.snapshot().tasks.overview) {
+        this.draftRevision = rev;
+        this.draft = carryInputs(run.snapshot(), previousDraft);
+      }
       this.state.retryBuild = true;
       this.fail(error);
     }

@@ -7,10 +7,13 @@ import { machineLayout } from "./machineLayout";
 import { Icon } from "./instruments";
 import { businessRoutes, isolateRoute } from "./businessRoutes";
 import type { BusinessChange } from "../businessChanges";
+import { drillScope, signalAt } from "./changeScope";
 import { ReviewBar } from "./reviewBar";
 import { progress, relatedEdits, type NodeProgress } from "./reviewProgress";
 import type { Review } from "./useReview";
 import "./reviewNodes.css";
+import { applyDesign } from "../designRules";
+import { capabilities } from "./moduleProjection";
 import { ArchitectureMap } from "./architectureMap";
 import { RouteOverview } from "./routeOverview";
 
@@ -111,9 +114,30 @@ export type PlotProps = Parameters<typeof ExpandedPlot>[0];
 export function LogicPlot(props: PlotProps) {
   const { review, changes, locateFile } = props;
   if (!review || !changes?.items.length) return <PlotBody {...props} />;
+  let parent = props.reviewParent;
+  if (parent?.capability && props.design && props.projectLayer) {
+    const id = parent.capability.key;
+    const { modules } = applyDesign(props.design, capabilities(props.projectLayer));
+    const match = modules.find((m) => m.id === id);
+    if (match)
+      parent = { ...parent, title: match.title, capability: { ...parent.capability, files: match.files } };
+  }
+  const scope = parent && drillScope(parent, props.layer, changes);
+  const items = scope ? scope.rows.map((x) => x.item) : review.items;
+  const focus = items.find((i) => i.key === review.focus?.key);
   return (
     <section className="review-graph">
-      <ReviewBar {...review} locateFile={locateFile} />
+      {!!items.length && (
+        <ReviewBar
+          {...review}
+          items={items}
+          focus={focus}
+          markAll={() => review.markAll(items)}
+          scope={scope}
+          parentTitle={parent?.title}
+          locateFile={locateFile}
+        />
+      )}
       {review.error && <small role="alert">{review.error}</small>}
       <PlotBody {...props} reviewItems={props.reviewItems ?? ((n) => relatedEdits(n, changes.items))} />
     </section>
@@ -127,13 +151,18 @@ function reviewNodes(props: PlotProps) {
   const nodes = new Map(
     layer.nodes.map((n, i) => [n, progress(sets[i], review.status, review.visited(n, sets[i]), review.filter)]),
   );
-  const focused = sets.findIndex((list) => list.some((item) => item.key === review.focus?.key));
+  const focused = sets.findIndex(
+    (list, i) =>
+      list.some((item) => item.key === review.focus?.key) ||
+      (!!review.focus && !!signalAt(layer.nodes[i], review.focus)),
+  );
   return {
     ...props,
     selected: focused < 0 ? props.selected : nameKey(layer.nodes[focused]),
     nodeProgress: (n: LogicAction) => nodes.get(n),
     onNode: (i: number) => {
-      review.onFocus(undefined);
+      if (review.focus && !sets[i].includes(review.focus) && !signalAt(layer.nodes[i], review.focus))
+        review.onFocus(undefined);
       review.enter(layer.nodes[i], sets[i], (props.reviewContainer ?? props.childrenAt)(i));
       props.onNode(i);
     },
@@ -226,10 +255,14 @@ function ExpandedPlot({
   onLayout,
 }: {
   review?: Review;
+  reviewParent?: LogicAction;
+  projectLayer?: LogicLayer;
   reviewItems?: (n: LogicAction) => BusinessChange[];
   reviewContainer?: (i: number) => boolean;
   nodeProgress?: (n: LogicAction) => NodeProgress | undefined;
   design?: import("../designRules").Design;
+  supplement?: (revision: number, key: string | number) => void;
+  evidenceReport?: import("../flowEvidence").EvidenceReport;
   changes?: import("../businessChanges").BusinessChanges;
   locateFile?: (file: string, line?: number) => void;
   onLayout?: (report: LayoutReport) => void;
@@ -313,7 +346,7 @@ function ExpandedPlot({
   const reason = layoutReasons[report.reason];
   const hint = ["fixed", "components", "normal"].includes(report.reason) ? reason : "备用布局 · " + reason;
   const fit = Math.min(space / drawing.width, height / drawing.height);
-  const auto = Math.min(1, Math.max(layer.architecture ? 0.88 : layer.business ? 0.83 : 0.9, fit));
+  const auto = Math.min(1, Math.max(layer.architecture ? 0.96 : layer.business ? 0.83 : 0.9, fit));
   const minimum = Math.max(0.3, Math.min(0.8, fit));
   const scale = Math.min(1.75, Math.max(minimum, auto * zoom));
   const id = useId().replace(/[^a-zA-Z0-9]/g, "");
@@ -680,6 +713,10 @@ function ExpandedPlot({
                   aria-label={title}
                   onPointerEnter={() => setWire(i)}
                   onPointerLeave={() => setWire(undefined)}
+                  onFocus={(e) => {
+                    if (e.currentTarget.matches(":focus-visible")) setWire(i);
+                  }}
+                  onBlur={() => setWire(undefined)}
                   onClick={() => onWire(i)}
                 >
                   <span>{e.label}</span>
