@@ -26,6 +26,7 @@ export type Camera = {
   projectSlots?: Map<string, number>;
   route?: string;
   group?: string;
+  moduleId?: string;
   scenario?: string;
 };
 export const nameKey = (node: LogicAction) => node.id ?? node.title;
@@ -113,7 +114,8 @@ function Context({ shell, select }: { shell: Housing; select: (index?: number) =
 export type PlotProps = Parameters<typeof ExpandedPlot>[0];
 export function LogicPlot(props: PlotProps) {
   const { review, changes, locateFile } = props;
-  if (!review || !changes?.items.length) return <PlotBody {...props} />;
+  if (!review || !changes?.items.length || (props.path === "project" && props.layer.architecture))
+    return <PlotBody {...props} />;
   let parent = props.reviewParent;
   if (parent?.capability && props.design && props.projectLayer) {
     const id = parent.capability.key;

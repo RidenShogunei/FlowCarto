@@ -1,6 +1,6 @@
 # FlowCarto · 业务逻辑地图
 
-**开源内测版 · 4.2.0 预览**　[下载 3.0.1 内测包](https://github.com/RidenShogunei/FlowCarto/releases/tag/v3.0.1-beta.1) · [反馈问题](https://github.com/RidenShogunei/FlowCarto/issues/new/choose) · [使用指南](docs/guide.md) · [MIT](LICENSE)
+**开源内测版 · 4.3.0 预览**　[下载 3.0.1 内测包](https://github.com/RidenShogunei/FlowCarto/releases/tag/v3.0.1-beta.1) · [反馈问题](https://github.com/RidenShogunei/FlowCarto/issues/new/choose) · [使用指南](docs/guide.md) · [MIT](LICENSE)
 
 ![FlowCarto · 这次改动，影响哪条业务规则？](media/cover.jpg)
 
@@ -12,13 +12,13 @@ FlowCarto 用一张可编辑的架构图展示项目能力和协作关系。选�
 
 ## 安装
 
-4.2.0 在「实现路径」下加入「关键决策」。查看哪些判断在业务图中有说明，哪些调用仍需核对。改动数值条件后，可查看边界输入和相关调用方。点进发生变化的模块，可查看每处差异、改动说明和源码位置。未定位到步骤的改动会单列。AI 可以解释有依据的条件影响，普通调用线索留在详情里。
+4.3.0 预览版把业务架构、模块路径和改动审阅连在一起。总览突出主要模块，点进模块查看上下游、关联文件与 AI 分支。选择一处改动可对照差异与源码位置。「完整连线」保留分组、候选关系和原图下钻。
 
 在「实现路径」里展开同一处调用，核对哪些实现仍能选择、条件在哪里、返回数据是否还会被本地筛选。三端共用同一套逻辑。[可选 Python 后台环境与限制](docs/analysis-engine.md)。
 
-本分支请[从源码构建](#从源码构建)，生成 `business-logic-workbench-4.2.0.vsix` 和 `dist/flowcarto-codex-4.2.0.zip`。下表保留已发布的 3.0.1 内测包。
+本分支请[从源码构建](#从源码构建)，生成 `business-logic-workbench-4.3.0.vsix` 和 `dist/flowcarto-codex-4.3.0.zip`。下表保留已发布的 3.0.1 内测包。
 
-Codex、VS Code 和 Cursor 共用架构画布。下钻检查改动后，返回总图可看每个模块还有多少处未读。点「下一处未读」逐条核对，再次修改的地方会重新亮起。架构定义保存在本机，支持导入和导出。
+Codex、VS Code 和 Cursor 共用架构画布。下钻检查改动后，返回总图可看每个模块还有多少处未读。点「下一条未读」逐条核对，再次修改的地方会重新亮起。架构定义保存在本机，支持导入和导出。
 
 | 使用环境 | 下载 | 安装方式 |
 | --- | --- | --- |
@@ -70,7 +70,7 @@ Codex、VS Code 和 Cursor 共用架构画布。下钻检查改动后，返回�
 ```sh
 git clone https://github.com/RidenShogunei/FlowCarto.git
 cd FlowCarto
-git switch preview/4.2.0
+git switch preview/4.3.0
 npm ci
 npm run check
 npm run package:beta

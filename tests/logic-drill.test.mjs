@@ -198,7 +198,18 @@ test("compact layout keeps every card inside the drawing, including cycles and o
     }
 });
 test("theme IDs are an allowlist, independent of model settings", () => {
-  assert.equal(Object.keys(themes).length, 8);
+  assert.deepEqual(Object.keys(themes).sort(), [
+    "amber",
+    "aurora",
+    "ember",
+    "emerald",
+    "glacier",
+    "nebula",
+    "neon",
+    "paper",
+    "titanium",
+  ]);
+  assert.equal(themes.paper[0], "纸白靛蓝");
   assert.ok(Object.keys(themes).every(isTheme));
   assert.ok(!isTheme("constructor") && !isTheme("__proto__") && !isTheme("unknown"));
 });

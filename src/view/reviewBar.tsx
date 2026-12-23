@@ -4,9 +4,10 @@ import { visibleFact } from "../changeTopics";
 import type { drillScope } from "./changeScope";
 import { ImpactNotes } from "./impactNotes";
 import type { ReviewStatus, ReviewFilter } from "./reviewProgress";
+import { changeKind as kindLabel, changeLine as lineOf } from "./mapData";
 import "./reviewBar.css";
 
-const statusLabel: Record<ReviewStatus, string> = {
+export const statusLabel: Record<ReviewStatus, string> = {
   new: "未读",
   again: "有更新",
   seen: "已看",
@@ -21,20 +22,9 @@ const filterLabel: Record<ReviewFilter, string> = {
   todo: "待办",
 };
 
-const kindLabel: Record<BusinessChange["kind"], string> = {
-  added: "新增",
-  removed: "删除",
-  edited: "修改",
-  unavailable: "不可读",
-};
-
-function shortFile(file: string) {
+export function shortFile(file: string) {
   const parts = file.split(/[/\\]/);
   return parts.length > 2 ? "…/" + parts.slice(-2).join("/") : file;
-}
-
-function lineOf(item: BusinessChange) {
-  return item.after?.line ?? item.before?.line ?? 1;
 }
 
 function summaryLine(item: BusinessChange) {
@@ -89,7 +79,7 @@ export function feedbackText(items: BusinessChange[], status: (i: BusinessChange
   ].join("\n\n");
 }
 
-async function copyText(text: string) {
+export async function copyText(text: string) {
   if (!text) return false;
   try {
     if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {

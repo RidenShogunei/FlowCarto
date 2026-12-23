@@ -242,3 +242,24 @@ body:is(.vscode-high-contrast, .vscode-high-contrast-light) {
     scroll-behavior: auto !important;
   }
 }
+
+:root[data-workbench-theme="paper"] {
+  color-scheme: light;
+  --surface: #fffefa;
+  --surface-raised: #efeee8;
+  --ink: #192336;
+  --text: #29354a;
+  --muted: #57677a;
+  --rule: #dddcd5;
+  --strong-rule: #c9c9c1;
+  --accent-hi: #323cbb;
+  --accent-text: #fff;
+  --accent-well: #e9ebff;
+  --changed-wire: #12876c;
+  --caution: #ad4c1c;
+  --removed: #b63d34;
+  --shadow: #15204a1c;
+}
+:root[data-workbench-theme="paper"] body {
+  color-scheme: light;
+}

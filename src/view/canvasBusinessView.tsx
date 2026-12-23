@@ -704,7 +704,7 @@ export function BusinessCanvas({
           </aside>
         )}
       </div>
-      <footer>点击节点下钻 · 连线查看交接条件 · Esc 返回上一级</footer>
+      {!layer.architecture && <footer>点击节点下钻 · 连线查看交接条件 · Esc 返回上一级</footer>}
     </>
   );
 }
