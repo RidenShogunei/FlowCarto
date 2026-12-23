@@ -1,7 +1,11 @@
+import { MapOverview } from "./mapOverview";
+import { MapPath } from "./mapPath";
+import { MapReview } from "./mapReview";
+import { mapData, isUnread, type ReviewStart } from "./mapData";
 import { ImpactNotes } from "./impactNotes";
 import { signalAt, signals } from "./changeScope";
 import { EvidencePanel, evidenceFiles } from "./evidencePanel";
-import { useEffect, useState, type ComponentType } from "react";
+import { useEffect, useState, useRef, type ComponentType } from "react";
 import type { LogicAction, LogicWire } from "../projectLogic";
 import { emptyDesign } from "../designRules";
 import type { PlotProps } from "./instrumentPlot";
@@ -22,10 +26,16 @@ export function ArchitectureMap({ Plot, ...props }: PlotProps & { Plot: Componen
     setPath(s);
   };
   const [panel, open] = useState<Panel>();
+  const container = useRef<HTMLElement>(null);
   useEffect(() => {
     if (!panel) return;
     const close = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !e.defaultPrevented && !document.querySelector("dialog[open]")) {
+      if (
+        container.current?.getClientRects().length &&
+        e.key === "Escape" &&
+        !e.defaultPrevented &&
+        !document.querySelector("dialog[open]")
+      ) {
         e.preventDefault();
         open(undefined);
       }
@@ -126,84 +136,198 @@ export function ArchitectureMap({ Plot, ...props }: PlotProps & { Plot: Componen
     if (focus.length) return focus.length + " 处修改";
     return effect(n)?.label;
   };
+  const onWire = (i: number) => {
+    const e = graph.edges[i];
+    if (model.alternatives[i]?.length > 1) open({ mode: "choices", wire: i });
+    else if (wires[i] >= 0) props.onWire(wires[i]);
+    else open({ mode: "edge", label: e.when, ...e.evidence[0] });
+  };
+  const { review, camera } = props;
+  const data = mapData(model, changed);
+  const [detailed, detail] = useState(false);
+  const [page, setPage] = useState(camera.moduleId);
+  const [selected, setSelected] = useState(camera.moduleId);
+  const [queue, reviewFrom] = useState<ReviewStart>();
+  const [inspecting, inspect] = useState<string>();
+  const full = detailed || !!picked || !review || !data.modules.length;
+  const module = data.modules.find((m) => m.id === (inspecting ?? page));
+  const reviewing = queue && (!inspecting || !module);
+  const onModule = (id?: string) => {
+    camera.moduleId = id;
+    setPage(id);
+    open(undefined);
+    if (id) {
+      setSelected(id);
+      const m = data.modules.find((m) => m.id === id);
+      if (m) review?.enter(graph.nodes[m.position], m.items, true);
+    }
+  };
+  const onReview = (start: ReviewStart) => {
+    if (
+      start.itemKey &&
+      !data.modules.find((m) => m.id === start.moduleId)?.items.some((c) => c.key === start.itemKey)
+    )
+      start = {
+        scope: data.branches.some((c) => c.key === start.itemKey) ? "branches" : "all",
+        itemKey: start.itemKey,
+      };
+    if (inspecting) onModule(inspecting);
+    inspect(undefined);
+    reviewFrom(start);
+    open(undefined);
+  };
+  const back = () => {
+    if (inspecting && module) inspect(undefined);
+    else if (queue) {
+      inspect(undefined);
+      reviewFrom(undefined);
+    } else if (detailed) detail(false);
+    else onModule();
+  };
+  useEffect(() => {
+    if (!(module || queue || detailed) || panel || picked || props.selected) return;
+    const keydown = (e: KeyboardEvent) => {
+      if (
+        e.key !== "Escape" ||
+        e.defaultPrevented ||
+        document.querySelector("dialog[open],.pl-theme[open]") ||
+        (e.target as HTMLElement)?.closest?.("input,select,textarea") ||
+        !container.current?.getClientRects().length
+      )
+        return;
+      e.preventDefault();
+      back();
+    };
+    window.addEventListener("keydown", keydown, true);
+    return () => window.removeEventListener("keydown", keydown, true);
+  });
+  const top = () => {
+    if (context) go(undefined);
+    else highlight("");
+    onModule();
+    reviewFrom(undefined);
+    inspect(undefined);
+    detail(false);
+    choose(undefined);
+  };
+  const tools = (
+    <>
+      {context && <button onClick={() => go(index.get(context)?.parent)}>‹ 返回上层</button>}
+      {full && review && !!data.modules.length && <button onClick={top}>← 架构总览</button>}
+      {full && (
+        <strong>
+          {context ? index.get(context)?.title : "项目架构"} <small>{graph.nodes.length} 个节点</small>
+        </strong>
+      )}
+      {!!paths.length && (
+        <select value={pathIds ? path : ""} aria-label="点亮业务路径" onChange={(e) => highlight(e.target.value)}>
+          <option value="">全部业务路径</option>
+          {paths.map((p, i) => (
+            <option key={i} value={p.title}>
+              {p.title}
+            </option>
+          ))}
+        </select>
+      )}
+      {full && !!changed.length && (
+        <button className="am-news" onClick={() => open({ mode: "news" })}>
+          改动明细 {changed.length}
+        </button>
+      )}
+      {!!mismatches.length && (
+        <button className="am-warn" onClick={() => open({ mode: "constraints" })}>
+          {mismatches.some((m) => m.verified) ? "依赖与约束冲突" : "依赖待复核"} {mismatches.length}
+        </button>
+      )}
+      {!!gaps && (
+        <button className="am-warn" onClick={() => open({ mode: "gaps" })}>
+          证据与归属缺口 {gaps}
+        </button>
+      )}
+    </>
+  );
   const focusEdge = graph.edges.find((e) => e.label === "新增调用");
   return (
-    <section className="am" aria-label="业务架构">
-      <div className="am-head">
-        {context && <button onClick={() => go(index.get(context)?.parent)}>‹ 返回上层</button>}
-        <strong>
-          {context ? index.get(context)?.title : "项目架构"} <small>{graph.nodes.length} 个模块</small>
-        </strong>
-        {!!paths.length && (
-          <select
-            value={pathIds ? path : ""}
-            aria-label="点亮业务路径"
-            onChange={(e) => highlight(e.target.value)}
-          >
-            <option value="">全部业务路径</option>
-            {paths.map((p, i) => (
-              <option key={i} value={p.title}>
-                {p.title}
-              </option>
-            ))}
-          </select>
-        )}
-        {!!changed.length && (
-          <button className="am-news" onClick={() => open({ mode: "news" })}>
-            改动明细 {changed.length}
-          </button>
-        )}
-        {!!mismatches.length && (
-          <button className="am-warn" onClick={() => open({ mode: "constraints" })}>
-            {mismatches.some((m) => m.verified) ? "依赖与约束冲突" : "依赖待复核"} {mismatches.length}
-          </button>
-        )}
-        {!!gaps && (
-          <button className="am-warn" onClick={() => open({ mode: "gaps" })}>
-            待定位 {gaps}
-          </button>
-        )}
-      </div>
-      <EvidencePanel
-        report={report}
-        supplement={props.supplement}
-        locate={locateFile}
-        moduleName={(f) => {
-          const i = owner(f);
-          return i == null ? undefined : graph.nodes[i].title;
-        }}
-        select={(i) => choose(i == null || !report ? undefined : { revision: report.revision, index: i })}
-      />
-      {pathIds && (
-        <div className="am-path">
-          {pathIds.map((n, i) => (
-            <button
-              key={i}
-              onClick={() => {
-                props.review?.enter(
-                  graph.nodes[n],
-                  items[n],
-                  !!index.get(graph.nodes[n].capability?.key ?? "")?.group ||
-                    sources[n].some(props.childrenAt) ||
-                    items[n].length > 0,
-                );
-                select(n);
-              }}
-            >
-              {i > 0 ? "→  " : ""}
-              {graph.nodes[n].title}
+    <section ref={container} className="am" data-full={full} aria-label="业务架构">
+      {!full && review && (
+        <>
+          <div className="am-head am-top">
+            <button className="am-home" onClick={top}>
+              架构总览
             </button>
-          ))}
-          <button onClick={() => highlight("")}>收起路径 ×</button>
-        </div>
+            {module && <span>›　{module.title}</span>}
+            {reviewing && <b>›　改动审阅</b>}
+            {!module && !queue && tools}
+            <div className="am-spacer" />
+            {!module && !queue && <button onClick={() => detail(true)}>完整连线</button>}
+            {reviewing ? (
+              <button onClick={back}>← 返回{module ? "模块" : "总览"}</button>
+            ) : (
+              !!changed.length && (
+                <button
+                  className="am-primary"
+                  onClick={() => onReview(module?.items.length ? { moduleId: module.id } : {})}
+                >
+                  {module?.items.length
+                    ? "审阅本模块　" + module.items.length
+                    : "审阅改动　" + changed.filter((c) => !isUnread(review, c)).length + " / " + changed.length}
+                </button>
+              )
+            )}
+          </div>
+          {review.error && !reviewing && <small role="alert">{review.error}</small>}
+        </>
       )}
-      {focusEdge && !pathIds && (
-        <button
-          className="am-path am-news"
-          onClick={() => open({ mode: "edge", label: focusEdge.when, ...focusEdge.evidence[0] })}
-        >
-          新增调用　{graph.nodes[focusEdge.from].title} → {graph.nodes[focusEdge.to].title}　查看依据 ↗
-        </button>
+      {(full || (!module && !queue)) && (
+        <>
+          {full && <div className="am-head">{tools}</div>}
+          <EvidencePanel
+            report={report}
+            supplement={props.supplement}
+            locate={locateFile}
+            moduleName={(f) => {
+              const i = owner(f);
+              return i == null ? undefined : graph.nodes[i].title;
+            }}
+            select={(i) => choose(i == null || !report ? undefined : { revision: report.revision, index: i })}
+          />
+          {pathIds && (
+            <div className="am-path">
+              {pathIds.map((n, i) => (
+                <button
+                  key={i}
+                  onClick={() => {
+                    const target = data.modules.find((m) => m.position === n);
+                    if (!full && target) {
+                      onModule(target.id);
+                      return;
+                    }
+                    props.review?.enter(
+                      graph.nodes[n],
+                      items[n],
+                      !!index.get(graph.nodes[n].capability?.key ?? "")?.group ||
+                        sources[n].some(props.childrenAt) ||
+                        items[n].length > 0,
+                    );
+                    select(n);
+                  }}
+                >
+                  {i > 0 ? "→  " : ""}
+                  {graph.nodes[n].title}
+                </button>
+              ))}
+              <button onClick={() => highlight("")}>收起路径 ×</button>
+            </div>
+          )}
+          {focusEdge && !pathIds && (
+            <button
+              className="am-path am-news"
+              onClick={() => open({ mode: "edge", label: focusEdge.when, ...focusEdge.evidence[0] })}
+            >
+              新增调用　{graph.nodes[focusEdge.from].title} → {graph.nodes[focusEdge.to].title}　查看依据 ↗
+            </button>
+          )}
+        </>
       )}
       {panel && (
         <div key={current} className="am-detail" data-module={current >= 0} role="region" aria-label="架构详情">
@@ -287,8 +411,14 @@ export function ArchitectureMap({ Plot, ...props }: PlotProps & { Plot: Componen
                       className="am-review"
                       onClick={() => {
                         open(undefined);
-                        props.review?.see(item);
-                        props.review?.onFocus(item);
+                        if (review && data.modules.length) {
+                          detail(false);
+                          choose(undefined);
+                          onReview({
+                            itemKey: item.key,
+                            moduleId: data.modules.find((m) => m.position === current)?.id,
+                          });
+                        } else props.review?.onFocus(item);
                       }}
                     >
                       审阅差异 ›
@@ -321,54 +451,105 @@ export function ArchitectureMap({ Plot, ...props }: PlotProps & { Plot: Componen
           )}
         </div>
       )}
-      <Plot
-        {...props}
-        layer={graph}
-        reviewItems={(node) =>
-          items[position(node)].length
-            ? items[position(node)]
-            : [...new Set(originals(node).flatMap((x) => props.reviewItems?.(x) ?? []))]
-        }
-        reviewContainer={(i) =>
-          !!index.get(graph.nodes[i].capability?.key ?? "")?.group ||
-          sources[i].some(props.childrenAt) ||
-          items[i].length > 0
-        }
-        scene={pathIds ? "path" : undefined}
-        onNode={select}
-        onWire={(i) => {
-          const e = graph.edges[i];
-          if (model.alternatives[i]?.length > 1) open({ mode: "choices", wire: i });
-          else if (wires[i] >= 0) props.onWire(wires[i]);
-          else open({ mode: "edge", label: e.when, ...e.evidence[0] });
-        }}
-        childrenAt={(i) => sources[i].some(props.childrenAt)}
-        onContext={(i) => (i === undefined ? go(undefined) : select(i))}
-        hasChange={hasChange}
-        affected={(n) => !hasChange(n) && !!effect(n)}
-        changeFocus={
-          picked
-            ? (n) => related(position(n))
-            : props.changeFocus
-              ? (n) => originals(n).some(props.changeFocus!)
-              : undefined
-        }
-        candidate={(n) => originals(n).some((x) => props.candidate?.(x))}
-        changeLabel={badge}
-        changeSummary={(n) => {
-          const item = items[position(n)][0];
-          return (
-            item?.explanation?.title ??
-            item?.fact?.summary ??
-            item?.explanation?.what ??
-            effect(n)?.detail ??
-            originals(n)
-              .map((x) => props.changeSummary?.(x))
-              .find(Boolean) ??
-            item?.headline
-          );
-        }}
-      />
+      {!full && review ? (
+        <div className="am-fusion">
+          {queue && (
+            <div className="am-stage" hidden={!reviewing}>
+              <MapReview
+                key={JSON.stringify([queue, changes?.base])}
+                data={data}
+                start={queue}
+                review={review}
+                onModule={inspect}
+                locateFile={locateFile}
+              />
+            </div>
+          )}
+          {module ? (
+            <div className="am-stage" hidden={!!reviewing}>
+              <MapPath
+                key={module.id}
+                current={module}
+                data={data}
+                review={review}
+                onReview={onReview}
+                onBack={back}
+                onWire={onWire}
+                onModule={inspecting ? inspect : onModule}
+                locateFile={locateFile}
+                onDrill={
+                  sources[module.position].length || index.get(module.id)?.group
+                    ? () => {
+                        if (index.get(module.id)?.group) {
+                          top();
+                          go(module.id);
+                        } else props.onNode(sources[module.position][0]);
+                      }
+                    : undefined
+                }
+              />
+            </div>
+          ) : (
+            !queue && (
+              <MapOverview
+                data={data}
+                changes={changes}
+                selected={selected}
+                review={review}
+                onWire={onWire}
+                highlighted={pathIds?.map((i) => data.modules.find((m) => m.position === i)?.id ?? "")}
+                onFull={() => detail(true)}
+                onModule={onModule}
+                onReview={onReview}
+              />
+            )
+          )}
+        </div>
+      ) : (
+        <Plot
+          {...props}
+          layer={graph}
+          reviewItems={(node) =>
+            items[position(node)].length
+              ? items[position(node)]
+              : [...new Set(originals(node).flatMap((x) => props.reviewItems?.(x) ?? []))]
+          }
+          reviewContainer={(i) =>
+            !!index.get(graph.nodes[i].capability?.key ?? "")?.group ||
+            sources[i].some(props.childrenAt) ||
+            items[i].length > 0
+          }
+          scene={pathIds ? "path" : undefined}
+          onNode={select}
+          onWire={onWire}
+          childrenAt={(i) => sources[i].some(props.childrenAt)}
+          onContext={(i) => (i === undefined ? go(undefined) : select(i))}
+          hasChange={hasChange}
+          affected={(n) => !hasChange(n) && !!effect(n)}
+          changeFocus={
+            picked
+              ? (n) => related(position(n))
+              : props.changeFocus
+                ? (n) => originals(n).some(props.changeFocus!)
+                : undefined
+          }
+          candidate={(n) => originals(n).some((x) => props.candidate?.(x))}
+          changeLabel={badge}
+          changeSummary={(n) => {
+            const item = items[position(n)][0];
+            return (
+              item?.explanation?.title ??
+              item?.fact?.summary ??
+              item?.explanation?.what ??
+              effect(n)?.detail ??
+              originals(n)
+                .map((x) => props.changeSummary?.(x))
+                .find(Boolean) ??
+              item?.headline
+            );
+          }}
+        />
+      )}
     </section>
   );
 }

@@ -42,7 +42,7 @@ async function renderWorkbench(
   const asset = (file: string) => webview.asWebviewUri(vscode.Uri.joinPath(assets, file)).toString();
   const theme = context.globalState?.get("workbenchTheme");
   webview.html = template
-    .replace("__THEME__", isTheme(theme) ? theme : "glacier")
+    .replace("__THEME__", isTheme(theme) ? theme : "paper")
     .replaceAll("__CSP_SOURCE__", webview.cspSource)
     .replaceAll("__NONCE__", randomUUID().replaceAll("-", ""))
     .replace("__SURFACE__", surface)

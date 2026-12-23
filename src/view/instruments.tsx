@@ -45,7 +45,7 @@ export function Icon({ name, size = 16 }: { name: string; size?: number }) {
 }
 export function applyTheme(value: unknown) {
   const root = document.documentElement,
-    theme = isTheme(value) ? value : "glacier";
+    theme = isTheme(value) ? value : "paper";
   root.dataset.workbenchTheme = theme;
   const [, a, b, c, bg] = themes[theme];
   [a, b, c, bg].forEach((color, i) => root.style.setProperty(["--a", "--b", "--c", "--base"][i], color));
@@ -53,7 +53,7 @@ export function applyTheme(value: unknown) {
 }
 function current(): Theme {
   const value = typeof document !== "undefined" && document.documentElement.dataset.workbenchTheme;
-  return isTheme(value) ? value : "glacier";
+  return isTheme(value) ? value : "paper";
 }
 export function ThemePicker({ send }: { send: Send }) {
   const [choice, set] = useState(current);

@@ -343,7 +343,7 @@ async function monitor(root: string) {
 }
 
 const html =
-  '<!doctype html><html lang="zh-CN" data-workbench-theme="glacier"><head><meta charset="UTF-8">' +
+  '<!doctype html><html lang="zh-CN" data-workbench-theme="paper"><head><meta charset="UTF-8">' +
   '<meta name="viewport" content="width=device-width,initial-scale=1"><title>FlowCarto · 实时画布</title>' +
   '<link rel="icon" href="/icon.png"><link rel="stylesheet" href="/viewer.css"></head>' +
   '<body><div id="root">正在读取本地项目…</div><script src="/viewer.js"></script></body></html>';

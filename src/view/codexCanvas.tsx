@@ -18,7 +18,7 @@ if (token) {
   sessionStorage.setItem("canvas", token);
   history.replaceState(null, "", location.pathname);
 }
-applyTheme(localStorage.getItem("theme") ?? "aurora");
+applyTheme(localStorage.getItem("theme") ?? "paper");
 const api = (url: string, method = "GET") =>
   fetch(url, { method, headers: { Authorization: "Bearer " + token }, cache: "no-store" });
 type Focus = { file: string; line?: number; symbol?: string };

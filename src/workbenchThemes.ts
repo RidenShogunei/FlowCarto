@@ -1,4 +1,5 @@
 export const themes = {
+  paper: ["纸白靛蓝", "#414bc9", "#4554d6", "#7671dc", "#f6f5ef"],
   glacier: ["冰川蓝紫", "#45d5ff", "#578bff", "#9674ff", "#0b101b"],
   aurora: ["极光青绿", "#00e6b0", "#22d3ee", "#528cff", "#08171b"],
   nebula: ["星云紫", "#be9aff", "#886eff", "#e38bff", "#120f20"],
