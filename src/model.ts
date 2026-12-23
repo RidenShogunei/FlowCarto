@@ -441,6 +441,7 @@ export type ViewMessage =
   | ({ type: "openEditor" } & ProjectLocation)
   | { type: "selectWorkspace" }
   | { type: "startArchitectureRound"; revision?: number }
+  | { type: "decisionReview"; revision: number; key: string | number; target: number }
   | { type: "fullChangeSource"; target: number; enabled: boolean }
   | { type: "compareArchitecture"; revision: number; base: number | null; end: number | null }
   | { type: "workbenchTheme"; theme: string }

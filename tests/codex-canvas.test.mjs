@@ -109,6 +109,22 @@ test(
     await writeFile(src, current);
     const modified = await next();
     assert.equal(entry(modified).change, "修改");
+    let decision;
+    for (;;) {
+      const update = await (await request("/updates")).json();
+      const evidence = update.business?.evidenceReport;
+      if (evidence?.revision === modified.revision && !evidence.pending) {
+        decision = evidence.decisions?.rows.find((r) => r.source.file === file);
+        break;
+      }
+      await new Promise((r) => setTimeout(r, 80));
+    }
+    assert.match(decision.change, /99.*129/);
+    assert.ok(decision.callers.length);
+    assert.equal(
+      (await request("/business/decision/" + start.revision + "/" + decision.key, { method: "POST" })).status,
+      409,
+    );
     assert.equal((await source(start.revision)).status, 409);
     assert.deepEqual(await (await source(modified.revision)).json(), { original, current });
     await rm(src);

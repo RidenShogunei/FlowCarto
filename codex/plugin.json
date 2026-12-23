@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "flowcarto",
-  "version": "4.1.0",
+  "version": "4.2.0",
   "description": "【内测】使用 AI 提炼项目能力和协作关系，编辑架构、追踪变化并下钻到业务规则与源码。",
   "license": "MIT",
   "extensions": {

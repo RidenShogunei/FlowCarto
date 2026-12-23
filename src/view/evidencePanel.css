@@ -90,3 +90,30 @@
 .am .pl-plot [data-integration="optional"] .pl-wire {
   stroke-dasharray: 5 5;
 }
+
+.ev-decisions {
+  border-top: 1px solid var(--rule);
+}
+.ev-decisions summary {
+  cursor: pointer;
+  padding: 7px 10px;
+  line-height: 1.6;
+}
+.ev-decisions summary b {
+  color: var(--accent-hi);
+}
+.ev-decisions summary span {
+  margin-left: 14px;
+}
+.ev-delta {
+  padding: 6px 9px;
+  border-left: 3px solid var(--changed-wire);
+  background: var(--changed-well);
+}
+.ev-decisions label {
+  white-space: nowrap;
+}
+.ev-decisions button:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}

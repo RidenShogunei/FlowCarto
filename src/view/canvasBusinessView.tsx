@@ -251,6 +251,7 @@ export function BusinessCanvas({
       fail("无法连接本地服务，请重新打开画布。");
     }
   };
+  const supplement = (revision: number, key: string | number) => void action("decision/" + revision + "/" + key);
   const reviewing = full?.round ?? full;
   const progress = reviewing?.progress;
   const shownProgress = allChanges ? changes?.progress : progress;
@@ -420,7 +421,7 @@ export function BusinessCanvas({
       <>
         {(enabled || view.tasks > 0) && status}
         {notice}
-        <EvidencePanel report={view.evidenceReport} locate={jump} />
+        <EvidencePanel supplement={supplement} report={view.evidenceReport} locate={jump} />
         {items.length > 0 && (
           <button
             className="fc-summary"
@@ -554,7 +555,9 @@ export function BusinessCanvas({
           原样发送改动
         </label>
       </div>
-      {!layer.architecture && path === "project" && <EvidencePanel report={view.evidenceReport} locate={jump} />}
+      {!layer.architecture && path === "project" && (
+        <EvidencePanel supplement={supplement} report={view.evidenceReport} locate={jump} />
+      )}
       <div className="fc-body">
         <LogicPlot
           key={path}
@@ -562,6 +565,7 @@ export function BusinessCanvas({
           reviewParent={locate(atlas, path).at(-1)}
           design={design}
           evidenceReport={view.evidenceReport}
+          supplement={supplement}
           changes={changes?.revision === snapshot.revision ? changes : undefined}
           review={review}
           reviewItems={(n) => marks[graph.nodes.indexOf(n)]?.direct ?? []}

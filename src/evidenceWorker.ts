@@ -1,3 +1,7 @@
+import { decisionSeeds, reviewDecisions } from "./decisionReview";
+import { decisionNote } from "./decisionNote";
+import type { BusinessState } from "./businessRun";
+import type { ModelProfile } from "./modelCompletion";
 import { createHash } from "node:crypto";
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -20,7 +24,7 @@ export const composeName = /^(?:docker-)?compose(?:\.[\w-]+)*\.ya?ml$/i;
 const digest = (s: string) => createHash("sha256").update(s).digest("hex");
 const unavailable = "可选 Python 分析器不可用，继续使用本地索引";
 // The fingerprint follows the implementation of the evidence producers, independently of the UI release.
-const version = "4.0.0/dispatch-1/pycg-1.0.0/yaml-6.0.3/ts-5.9.3";
+const version = "4.2.0/dispatch-2/pycg-1.0.0/yaml-6.0.3/ts-5.9.3";
 
 async function configurations(root: string) {
   const configs: Files = {};
@@ -222,7 +226,72 @@ export class EvidenceQueue {
   private retained?: EvidenceSnapshot;
   private cached?: EvidenceSnapshot;
   private configKey?: string;
+  private seeds?: ReturnType<typeof decisionSeeds>;
+  private reviewed?: { state?: BusinessState; stale: boolean; baseline?: BusinessState };
+  private request?: AbortController;
+  private notes = new Map<string, { note?: string; busy?: boolean; error?: string }>();
+  private pageIndex = 0;
+  get reviewing() {
+    return !!this.request;
+  }
+  page(revision: number, index: number) {
+    if (
+      this.last?.rev.id !== revision ||
+      this.request ||
+      !Number.isSafeInteger(index) ||
+      index < 0 ||
+      index >= (this.view?.decisions?.pages ?? 0)
+    )
+      return;
+    this.pageIndex = index;
+    this.reviewed = undefined;
+    this.publish();
+  }
   view?: EvidenceReport;
+  report(state?: BusinessState, stale = false, baseline?: BusinessState) {
+    const view = this.view;
+    if (!view || !this.seeds || view.pending) return view;
+    if (
+      !this.reviewed ||
+      this.reviewed.state !== state ||
+      this.reviewed.stale !== stale ||
+      this.reviewed.baseline !== baseline
+    ) {
+      const decisions = reviewDecisions(this.seeds, state, stale, baseline, this.pageIndex);
+      for (const row of decisions.rows) Object.assign(row, this.notes.get(row.key));
+      this.view = { ...view, decisions };
+      this.reviewed = { state, stale, baseline };
+    }
+    return this.view;
+  }
+  cancelReview() {
+    this.request?.abort();
+    this.request = undefined;
+    this.notes.clear();
+    this.pageIndex = 0;
+    this.reviewed = undefined;
+  }
+  async supplement(revision: number, key: string, profile?: ModelProfile) {
+    const rev = this.last?.rev;
+    const row = this.view?.decisions?.rows.find((r) => r.key === key);
+    if (!rev || rev.id !== revision || !row || this.request || this.stop.signal.aborted) return;
+    const controller = (this.request = new AbortController());
+    const show = (value: { note?: string; busy?: boolean; error?: string }) => {
+      this.notes.set(key, value);
+      this.reviewed = undefined;
+      this.publish();
+    };
+    try {
+      if (!profile) return show({ error: "请先配置模型，再补充分析。" });
+      show({ busy: true });
+      const note = await decisionNote(rev, row, profile, controller.signal);
+      if (!controller.signal.aborted) show({ note });
+    } catch {
+      if (!controller.signal.aborted) show({ error: "本次补充说明未通过核对，请检查模型或源码后重试。" });
+    } finally {
+      if (this.request === controller) this.request = undefined;
+    }
+  }
   constructor(
     private root: string,
     private analyzer: string,
@@ -231,13 +300,27 @@ export class EvidenceQueue {
     private delay = 450,
   ) {}
   schedule(rev: Revision, selection: ModelScopeSelection, base?: Revision, refresh = false) {
-    if (this.stop.signal.aborted || !rev.indexes?.http) return;
+    if (this.stop.signal.aborted) return;
+    if (!rev.indexes?.http) {
+      if (this.last?.rev !== rev) {
+        this.cancelReview();
+        this.last = this.pending = undefined;
+        this.view = undefined;
+      }
+      return;
+    }
     this.first ??= rev;
     const origin = base ?? this.first;
     if (!refresh && this.last?.rev === rev && this.last.base === origin && this.last.selection === selection)
       return;
+    const changed = this.last?.rev !== rev || this.last?.base !== origin || this.last?.selection !== selection;
+    if (changed) {
+      this.cancelReview();
+      this.seeds = undefined;
+      if (this.last?.rev === rev && this.last.selection !== selection) evidenceByRevision.delete(rev);
+    }
     this.pending = this.last = { rev, base: origin, selection };
-    if (this.view?.revision !== rev.id)
+    if (changed)
       this.view = {
         revision: rev.id,
         base: origin.id,
@@ -309,10 +392,13 @@ export class EvidenceQueue {
       this.configKey = key;
       evidenceByRevision.set(rev, now);
       this.view = compareEvidence(now, before, rev.id, base.id);
+      this.cancelReview();
+      this.seeds = decisionSeeds(rev, now, base, before);
       if (skipped) this.view.warnings.push("部署配置不可读或超限，未核对服务");
       this.publish();
     } catch {
       if (this.last === job && !this.stop.signal.aborted) {
+        this.seeds = undefined;
         this.view = {
           revision: rev.id,
           base: base.id,
@@ -331,6 +417,7 @@ export class EvidenceQueue {
   }
   dispose() {
     clearTimeout(this.timer);
+    this.cancelReview();
     this.stop.abort();
     this.pending = undefined;
   }

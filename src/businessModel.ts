@@ -108,6 +108,9 @@ export function messagesFor(
         (!focus && legacy !== true
           ? "\n逐个核对 outcome。单次请求结束时，用户目标可能仍待补充、确认或修正。若保存了未完成状态，用户下一轮输入能继续同一任务，保留等待节点为 outcome，并从它向原有接收输入的 entry 添加 resume:true 的边。title 写用户动作和条件，detail 写清怎样恢复原状态并继续校验。refs 至少给出两处不同实现行，分别支撑保留状态和再次读取处理。用户取消、最终成功或失败、无关的新任务、自动重试和没有证据的后续不连回线。"
           : "") +
+        (packet.candidates?.length
+          ? "\n针对 candidates 中与本层相关的静态候选，结合源码说明分支条件、不同结果及调用位置。refs 同时写出调用与判断依据。候选不证明执行，证据不足不要推断。"
+          : "") +
         critical +
         (packet.interactive
           ? "\n交互式画布。总图聚焦 5–8 个核心职责，子图每层 2–5 个关键判断。给出简明中文，不复述上级标题。逐一核对同一条件的并列例外、阈值、失败和兜底结果。仅当存在未解释的新实现依据时填写 inspect。"
@@ -120,7 +123,12 @@ export function messagesFor(
     {
       role: "user" as const,
       content:
-        JSON.stringify({ ...inputs, decisions: packet.decisions, previousValidation: feedback }) +
+        JSON.stringify({
+          ...inputs,
+          candidates: packet.candidates,
+          decisions: packet.decisions,
+          previousValidation: feedback,
+        }) +
         "\n" +
         packet.text,
     },

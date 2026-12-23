@@ -134,6 +134,8 @@ export function ProjectLogic({ data, model, live, send, configure }: Props) {
   }, [reportAtlas, hidden, localOnly, choices, data.revision, flow]);
   const [route, selectRoute] = useState<string>();
   const [diagram, showDiagram] = useState(true);
+  const supplement = (revision: number, key: string | number) =>
+    model && send({ type: "decisionReview", revision, key, target: model.target });
   const [trace, traceRoute] = useState<string>();
   const [handoffs, setHandoffs] = useState(false);
   const [wide, widen] = useState(false);
@@ -915,6 +917,7 @@ export function ProjectLogic({ data, model, live, send, configure }: Props) {
       {live && !atlas?.layers.project?.architecture && (
         <EvidencePanel
           report={model?.evidenceReport}
+          supplement={supplement}
           locate={(file, line = 1) =>
             send({
               type: "source",
@@ -1312,6 +1315,7 @@ export function ProjectLogic({ data, model, live, send, configure }: Props) {
                       reviewParent={parent}
                       design={design}
                       evidenceReport={model?.evidenceReport}
+                      supplement={supplement}
                       changes={tracking}
                       review={review}
                       locateFile={(file, line = 1) =>

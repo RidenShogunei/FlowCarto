@@ -10,7 +10,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 const bundle = await build({
   stdin: {
-    contents: ["evidenceWorker", "flowEvidence", "businessEvidence", "view/evidencePanel"]
+    contents: ["evidenceWorker", "flowEvidence", "businessEvidence", "decisionReview", "view/evidencePanel"]
       .map((f) => 'export * from "./src/' + f + '"')
       .join(";"),
     resolveDir: process.cwd(),
@@ -167,4 +167,189 @@ test("missing optional runtime leaves the local index usable without running pro
   assert.equal(result.pycg, false);
   assert.ok(result.warnings.length);
   assert.ok(rev.indexes.http);
+});
+
+const gate = (id, op = ">", one = false) => {
+  const rev = revision(id);
+  const rule = {
+    kind: "guard",
+    line: 3,
+    endLine: 3,
+    parameter: "n",
+    value: "0",
+    operator: op,
+    effect: "返回 True",
+    otherwise: "返回 False",
+  };
+  const files = {
+    "app.py":
+      "def submit(g,n):\n    return g.allow(n)\ndef batch(g,n):\n    return " + (one ? "False" : "g.allow(n)"),
+    "policy.py": "class Gate:\n    def allow(self,n):\n        return n " + op + " 0\napi_key = 'never-send-this'",
+  };
+  const procedures = [{ name: "allow", line: 2, endLine: 3, facts: { mask: "stable", hash: op, rule } }];
+  const data = Object.keys(files).map((file) => ({
+    file,
+    symbols: [],
+    procedures: file === "policy.py" ? procedures : [],
+  }));
+  rev.files = files;
+  rev.indexes.python = { revision: id, structure: { files: data, entries: [], links: [] }, issues: [] };
+  const snap = snapshot();
+  snap.hashes = files;
+  snap.findings = (one ? [2] : [2, 4]).map((n) => ({
+    ...snap.findings[0],
+    consumer: n === 2 ? "submit:g.allow" : "batch:g.allow",
+    site: ref("app.py", n),
+    targets: [ref("policy.py", 2)],
+    conditions: [],
+    support: [],
+    role: "return",
+    assembled: false,
+  }));
+  return { rev, snap };
+};
+const { decisionSeeds, reviewDecisions } = lib.exports;
+const layer = (detail) => ({
+  nodes: [
+    { id: "gate", title: "核对额度", detail, evidence: [ref("policy.py", 3), ref("app.py", 2), ref("app.py", 4)] },
+  ],
+  links: [],
+});
+const sent = { rows: { "policy.py": [3], "app.py": [2, 4] }, pairs: [] };
+test("rule trace stays advisory, compares exact thresholds, and keeps the remaining caller", () => {
+  const a = gate(1),
+    b = gate(2, ">="),
+    c = gate(3, ">=", true);
+  const first = decisionSeeds(b.rev, b.snap, a.rev, a.snap);
+  const second = decisionSeeds(c.rev, c.snap, b.rev, b.snap);
+  assert.equal(first.rows.length, 1);
+  assert.match(first.rows[0].change, /n = 0/);
+  assert.deepEqual(
+    first.rows[0].callers.map((c) => c.source.line),
+    [2, 4],
+  );
+  assert.ok(first.rows[0].callers.every((c) => c.candidate));
+  assert.deepEqual(
+    second.rows[0].callers.map((c) => c.source.line),
+    [2],
+  );
+  assert.equal(second.rows[0].key, first.rows[0].key);
+  assert.equal(second.rows[0].change, undefined);
+  assert.deepEqual(new BusinessEvidence(b.rev, Object.keys(b.rev.files)).packet().dependencies, []);
+});
+test("a missing gate stays visible, a bare reference does not explain it, a child can cover both callers", () => {
+  const a = gate(1),
+    b = gate(2);
+  const seeds = decisionSeeds(b.rev, b.snap, a.rev, a.snap);
+  const empty = { tasks: { overview: { sent } } };
+  const bare = { tasks: { ...empty.tasks, child: { layer: layer("基础校验") } } };
+  const explained = { tasks: { ...empty.tasks, child: { layer: layer("当 n > 0 时放行，否则暂存") } } };
+  assert.equal(reviewDecisions(seeds, empty).rows[0].status, "图中未解释");
+  assert.equal(reviewDecisions(seeds, bare).explained, 0);
+  assert.equal(reviewDecisions(seeds, explained).explained, 1);
+  assert.equal(reviewDecisions(seeds, empty, false, explained).rows[0].status, "原图有说明，本轮待核对");
+  assert.equal(reviewDecisions(seeds, explained, true).explained, 0);
+  const report = { ...view(b.snap), decisions: reviewDecisions(seeds, empty) };
+  const html = renderToStaticMarkup(createElement(EvidencePanel, { report, supplement: () => {} }));
+  for (const word of ["关键决策", "AI 补充分析", "app.py L2", "app.py L4", "图中未解释"])
+    assert.ok(html.includes(word), word);
+});
+test("local rules work without PyCG, missing declarations are distinct from budget omissions", () => {
+  const a = gate(1),
+    b = gate(2);
+  b.snap.findings = [];
+  b.snap.pycg = false;
+  const seeds = decisionSeeds(b.rev, b.snap, a.rev, a.snap);
+  assert.equal(seeds.rows.length, 1);
+  assert.deepEqual(seeds.rows[0].callers, []);
+  b.rev.indexes.python.structure.files[1].procedures = [];
+  b.rev.files["policy.py"] = "class Gate: pass";
+  assert.match(decisionSeeds(b.rev, b.snap, a.rev, a.snap).lost[0], /原函数/);
+  b.snap.findings = Array.from({ length: 20 }, (_, i) => ({ ...a.snap.findings[0], consumer: "entry" + i }));
+  const many = reviewDecisions(decisionSeeds(b.rev, b.snap, b.rev));
+  assert.equal(many.omitted, 4);
+  assert.equal(many.skipped.length, 4);
+});
+test("a manual note uses scoped, filtered lines once, and never runs on worker completion", async (t) => {
+  const a = gate(1);
+  let requests = 0,
+    resolve;
+  const ready = new Promise((r) => (resolve = r));
+  const queue = new EvidenceQueue(
+    process.cwd(),
+    "",
+    () => resolve(),
+    async () => a.snap,
+    1,
+  );
+  t.after(() => queue.dispose());
+  queue.schedule(a.rev, { scope: "all", paths: { include: ["app.py", "policy.py"], exclude: [] } });
+  await ready;
+  const key = queue.report().decisions.rows[0].key;
+  const profile = { endpoint: "http://localhost:28182/v1", model: "test", key: "fixture" };
+  t.mock.method(globalThis, "fetch", async (url, opts) => {
+    requests++;
+    assert.doesNotMatch(opts.body, /never-send-this/);
+    const payload = JSON.parse(JSON.parse(opts.body).messages[1].content);
+    const line = payload.lines.find((x) => x[1] === payload.decision)[0];
+    const content = JSON.stringify({ summary: "正数才允许提交", refs: [line] });
+    return Response.json({ choices: [{ message: { role: "assistant", content }, finish_reason: "stop" }] });
+  });
+  await queue.supplement(0, key, profile);
+  await queue.supplement(1, "not-a-key", profile);
+  assert.equal(requests, 0);
+  await queue.supplement(1, key, profile);
+  assert.equal(requests, 1);
+  assert.equal(queue.report().decisions.rows[0].note, "正数才允许提交");
+  queue.schedule(a.rev, { scope: "all", paths: { include: ["app.py"], exclude: [] } });
+  assert.equal(queue.report().decisions, undefined);
+  assert.equal(evidenceByRevision.get(a.rev), undefined);
+});
+test("decisions beyond 200 can be paged without requesting a model", () => {
+  const a = gate(5);
+  a.snap.findings = Array.from({ length: 203 }, (_, i) => ({
+    ...a.snap.findings[0],
+    consumer: "entry" + i,
+    targets: [ref("policy.py", 1)],
+  }));
+  const seeds = decisionSeeds(a.rev, a.snap, a.rev);
+  const first = reviewDecisions(seeds);
+  const second = reviewDecisions(seeds, undefined, false, undefined, 1);
+  assert.equal(first.pages, 2);
+  assert.equal(first.rows.length, 200);
+  assert.equal(second.rows.length, 4);
+  assert.equal(new Set([...first.rows, ...second.rows].map((r) => r.key)).size, 204);
+});
+test("a second class with the same method never receives the threshold or callers of Gate", () => {
+  const a = gate(1),
+    b = gate(2, ">=");
+  for (const { rev, snap } of [a, b]) {
+    const data = rev.indexes.python.structure.files[1];
+    data.symbols = ["Gate", "Unused"].map((name, i) => ({
+      name,
+      kind: "class",
+      source: { file: "policy.py", line: i * 3 + 1, endLine: i * 3 + 3, revision: rev.id },
+    }));
+    const original = data.procedures[0];
+    data.procedures.push({
+      ...original,
+      line: 5,
+      endLine: 6,
+      facts: {
+        ...original.facts,
+        hash: "unchanged",
+        rule: { ...original.facts.rule, line: 6, endLine: 6, operator: ">", value: "7" },
+      },
+    });
+    rev.files["policy.py"] =
+      rev.files["policy.py"].split("\n").slice(0, 3).join("\n") +
+      "\nclass Unused:\n    def allow(self, n):\n        return n > 7";
+    snap.hashes = rev.files;
+  }
+  const { rows } = decisionSeeds(b.rev, b.snap, a.rev, a.snap);
+  assert.match(rows[0].title, /Gate.allow/);
+  assert.match(rows[0].change, /n = 0/);
+  assert.equal(rows[0].callers.length, 2);
+  assert.equal(rows[1].callers.length, 0);
+  assert.equal(rows[1].change, undefined);
 });

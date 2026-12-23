@@ -636,8 +636,15 @@ export class ModelAnalysis {
     this.schedule();
   }
 
+  reviewProfile(target: number) {
+    return target === this.target ? this.profile : undefined;
+  }
   get evidenceInput() {
-    return { selection: this.selection, base: this.watch.roundSource ?? this.watch.baseline };
+    return {
+      selection: this.selection,
+      base: this.watch.roundSource ?? this.watch.baseline,
+      previous: this.watch.roundSource ? undefined : this.watch.report?.business,
+    };
   }
 
   indexed(revision: Revision | undefined) {

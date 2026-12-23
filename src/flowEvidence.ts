@@ -12,6 +12,7 @@ export type Finding = {
   conflicts: SourceRef[];
   status: "observed" | "candidate" | "unknown" | "conflict";
   reason?: string;
+  role?: "return" | "condition" | "block" | "write" | null;
   consumer?: string;
   labels?: string[];
   guards?: SourceRef[][];
@@ -36,6 +37,7 @@ export type EvidenceItem = Finding & {
 export type EvidenceReport = {
   revision: number;
   base: number;
+  decisions?: import("./decisionReview").DecisionReview;
   pending?: boolean;
   warnings: string[];
   items: EvidenceItem[];
@@ -53,7 +55,7 @@ export function distinctSites(refs: SourceRef[]) {
   ];
 }
 
-function moves(before: EvidenceSnapshot, now: EvidenceSnapshot) {
+export function moves(before: EvidenceSnapshot, now: EvidenceSnapshot) {
   const files = new Map<string, string>();
   const added = new Map<string, string[]>();
   const missing = new Set<string>();

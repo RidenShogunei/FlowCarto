@@ -5,6 +5,8 @@ description: Open an interactive live code canvas (实时画布、模型设置�
 
 # FlowCarto
 
+The live canvas includes 关键决策 below 实现路径. Distinguish candidate callers from verified dependencies and estimated explanation coverage from task completion. AI 补充分析 sends filtered nearby source to the selected model only on an explicit request and leaves the saved map unchanged.
+
 ## Interactive canvas
 
 For an interactive, live or drill-down request, use Node 22+ to run `node "<skill-dir>/scripts/canvas.cjs" "<absolute project root>" --start` once. Resolve the script beside this installed SKILL.md. Watch the requested project only. When an existing canvas for that root is already visible, use it.

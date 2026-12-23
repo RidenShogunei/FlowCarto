@@ -71,6 +71,7 @@ export class CanvasBusiness {
   private automatic = false;
   private stamp?: { id: number; hash: string };
   private draft?: BusinessState;
+  private draftRevision?: Revision;
   private request?: AbortController;
   private timer?: NodeJS.Timeout;
   private watch: BusinessWatch;
@@ -102,10 +103,17 @@ export class CanvasBusiness {
     return this.latest;
   }
   get view() {
+    const currentDraft = this.draftRevision === this.latest && this.draft?.tasks.overview ? this.draft : undefined;
     return {
       ...this.state,
       evidenceReport:
-        this.evidenceQueue?.view?.revision === this.latest?.id ? this.evidenceQueue?.view : undefined,
+        this.evidenceQueue?.view?.revision === this.latest?.id
+          ? this.evidenceQueue?.report(
+              currentDraft ?? this.checkpoint?.report.business,
+              !currentDraft && !!this.checkpoint && this.checkpoint.revision.id !== this.latest?.id,
+              this.watch.roundSource ? undefined : this.initial?.report.business,
+            )
+          : undefined,
       fullSource: this.watch.fullSource,
       changes: this.watch.state ?? this.early,
       depth: this.depth,
@@ -153,6 +161,7 @@ export class CanvasBusiness {
     this.latest = current;
     this.depth = data.depth;
     this.draft = data.draft ?? data.report.business;
+    this.draftRevision = base;
     this.state = {
       enabled: false,
       rounds: 0,
@@ -194,6 +203,7 @@ export class CanvasBusiness {
     this.emit();
   }
   clear() {
+    this.evidenceQueue?.cancelReview();
     this.stopBuild();
     this.watch.cancel();
     this.watch = new BusinessWatch(() => this.refreshNotes(), this.delay);
@@ -208,6 +218,7 @@ export class CanvasBusiness {
       this.local =
       this.early =
         undefined;
+    this.draftRevision = undefined;
     this.depth = 1;
     this.state = { enabled: false, rounds: 0, verified: 0, tasks: 0 };
     this.emit({});
@@ -218,6 +229,14 @@ export class CanvasBusiness {
       this.state.atlas = projectRules(local.atlas, local.revision.id, local.edits, this.watch.state);
     this.emit();
     this.persist();
+  }
+  async reviewDecision(revision: number, key: string | number, profile?: ModelProfile) {
+    // An explicit one-off request does not enable automatic analysis.
+    if (typeof key === "number") return this.evidenceQueue?.page(revision, key);
+    if (profile?.backend === "cli" && !this.profile) {
+      setCliWorkspaceTrust(() => !!this.profile || !!this.evidenceQueue?.reviewing);
+    }
+    await this.evidenceQueue?.supplement(revision, key, profile);
   }
   retryNotes() {
     if (!this.profile || !this.latest || this.watch.state?.status !== "failed") return;
@@ -287,6 +306,7 @@ export class CanvasBusiness {
     this.state.busy = undefined;
   }
   pause(explicit = true) {
+    this.evidenceQueue?.cancelReview();
     if (explicit) this.automatic = false;
     this.stopBuild();
     this.profile = undefined;
@@ -418,6 +438,7 @@ export class CanvasBusiness {
     else if (this.initial && this.checkpoint?.revision !== this.initial.revision) {
       this.checkpoint = this.initial;
       this.draft = this.initial.report.business;
+      this.draftRevision = this.initial.revision;
     }
     if (!this.profile || this.request || (this.state.retryBuild && !explicit)) return;
     if (!explicit && this.state.atlas?.layers.project?.architecture) {
@@ -515,6 +536,7 @@ export class CanvasBusiness {
     const current = () => this.request === cancel;
     const publish = (report: ModelReport, final = false) => {
       if (!current()) return;
+      this.draftRevision = rev;
       this.draft = carryInputs(run.snapshot(), previousDraft);
       this.metrics(report);
       if (!report.project || (!final && previous === this.state.verified)) {
@@ -585,7 +607,10 @@ export class CanvasBusiness {
       this.emit();
     } catch (error) {
       if (!current()) return;
-      if (run.snapshot().tasks.overview) this.draft = carryInputs(run.snapshot(), previousDraft);
+      if (run.snapshot().tasks.overview) {
+        this.draftRevision = rev;
+        this.draft = carryInputs(run.snapshot(), previousDraft);
+      }
       this.state.retryBuild = true;
       this.fail(error);
     }

@@ -15,6 +15,17 @@ def available():
 
 
 class ReturnEvidence(unittest.TestCase):
+    def test_context_distinguishes_condition_effect_and_unrelated_call(self):
+        src = Source("order.py", """def run(gate):
+    if not gate.allow():
+        log()
+        raise Denied()
+    obj.state = commit()
+    return send()
+""")
+        roles = {node.lineno: src.call_role(node) for node in src.calls.values()}
+        self.assertEqual(roles, {2: "condition", 3: None, 4: "block", 5: "write", 6: "return"})
+
     def test_direct_and_one_local_handoff(self):
         source = Source("read.py", """def use():
     rows = backend.find() if enabled else []

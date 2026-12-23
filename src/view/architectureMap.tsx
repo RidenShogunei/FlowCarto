@@ -165,8 +165,8 @@ export function ArchitectureMap({ Plot, ...props }: PlotProps & { Plot: Componen
         )}
       </div>
       <EvidencePanel
-        key={report?.revision}
         report={report}
+        supplement={props.supplement}
         locate={locateFile}
         moduleName={(f) => {
           const i = owner(f);

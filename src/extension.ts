@@ -357,8 +357,16 @@ class Workbench implements vscode.Disposable {
     state.architecture = this.session.architecture();
     state.liveGit = this.workspace.liveGit();
     state.modelView = this.modelAnalysis.view(active, state.pinned === null);
-    if (active && this.evidence?.view?.revision === active.id && state.pinned === null)
-      state.modelView.evidenceReport = this.evidence.view;
+    if (active && this.evidence?.view?.revision === active.id && state.pinned === null) {
+      const view = state.modelView;
+      const draft = view.draft?.revision === active.id ? view.draft.report.business : undefined;
+      const current = draft?.tasks.overview ? draft : view.report?.business;
+      view.evidenceReport = this.evidence.report(
+        current ?? view.fallback?.report.business,
+        !current && !!view.fallback,
+        this.modelAnalysis.evidenceInput.previous,
+      );
+    }
     if (!vscode.workspace.isTrusted) state.modelView.automatic = undefined;
     if (state.modelView.liveChanges) {
       state.modelView.liveChanges = { ...state.modelView.liveChanges, scan: this.workspace.tracking };
@@ -386,6 +394,7 @@ class Workbench implements vscode.Disposable {
   }
 
   setModelProfile(profile?: ModelProfile) {
+    this.evidence?.cancelReview();
     this.modelAnalysis.setProfile(profile);
   }
 
@@ -732,6 +741,17 @@ class Workbench implements vscode.Disposable {
         break;
       case "modelCancel":
         this.modelAnalysis.cancelGeneration();
+        break;
+      case "decisionReview":
+        if (this.session.isLive && vscode.workspace.isTrusted && this.session.current()?.id === message.revision) {
+          if (typeof message.key === "number") this.evidence?.page(message.revision, message.key);
+          else
+            void this.evidence?.supplement(
+              message.revision,
+              message.key,
+              this.modelAnalysis.reviewProfile(message.target),
+            );
+        }
         break;
       case "fullChangeSource":
         if (this.session.isLive && vscode.workspace.isTrusted)

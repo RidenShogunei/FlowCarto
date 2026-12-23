@@ -75,6 +75,24 @@ class Source:
         return ".".join(reversed([p.name for p in self.parents_of(node)
                                   if isinstance(p, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))]))
 
+    def call_role(self, node):
+        """Distinguish a branch test from calls merely inside its body."""
+        for parent in self.parents_of(node):
+            if isinstance(parent, (ast.If, ast.IfExp, ast.While, ast.Assert)) and parent.test is node:
+                return "condition"
+            if isinstance(parent, (ast.Return, ast.Yield, ast.YieldFrom)):
+                return "return"
+            if isinstance(parent, ast.Raise):
+                return "block"
+            if isinstance(parent, (ast.Assign, ast.AnnAssign, ast.AugAssign)):
+                targets = parent.targets if isinstance(parent, ast.Assign) else [parent.target]
+                if any(isinstance(t, (ast.Attribute, ast.Subscript)) for t in targets):
+                    return "write"
+            if isinstance(parent, (ast.stmt, ast.Lambda)):
+                break
+            node = parent
+        return None
+
     def guards(self, node):
         refs, signs = [], []
         for parent in self.parents_of(node):
@@ -204,7 +222,7 @@ def dispatch(sources, doc):
         conditions, key = src.guards(node)
         record = fact("call", src.ref(node), refs, "dispatch",
                       consumer=src.scope(node) + ":" + dotted(node.func), labels=labels,
-                      conditions=conditions, signature=key, partial=partial,
+                      conditions=conditions, signature=key, partial=partial, role=src.call_role(node),
                       reason="可能的调用目标，运行时选择未知")
         if isinstance(node.func, ast.Attribute):
             # Tie alternative constructors to the same variable and enclosing

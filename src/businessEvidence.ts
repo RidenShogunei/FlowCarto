@@ -1,4 +1,5 @@
-import { evidenceByRevision, distinctSites } from "./flowEvidence";
+import { dispatchPool, selectDispatch, takeDispatch } from "./dispatchSelection";
+import { evidenceByRevision, distinctSites, type Finding } from "./flowEvidence";
 import { credentialLiteral, restrictedLine } from "./restrictedLine";
 export { restrictedLine } from "./restrictedLine";
 import { classifyProject, evaluationPath, serviceFolders } from "./projectClassification";
@@ -10,6 +11,17 @@ import type { SourceRef } from "./model";
 
 type Point = { file: string; line: number };
 type Pick = Point & { score: number; text: string };
+type DispatchCandidate = {
+  kind: string;
+  status: string;
+  site: string;
+  targets: string[];
+  conditions: string[];
+  support: string[];
+  conflicts: string[];
+  partial: boolean;
+  producer?: string;
+};
 export type Packet = {
   unsampled?: string[];
   dependencies?: import("./capabilityDiscovery").Dependency[];
@@ -17,18 +29,10 @@ export type Packet = {
     files: { id: string; purpose?: string }[];
     calls: [string, string][];
     writes: string[];
-    alternatives?: {
-      kind: string;
-      status: string;
-      site: string;
-      targets: string[];
-      conditions: string[];
-      support: string[];
-      conflicts: string[];
-      partial: boolean;
-    }[];
+    alternatives?: DispatchCandidate[];
     guidance?: string;
   };
+  candidates?: DispatchCandidate[];
   text: string;
   lines: Map<string, SourceRef>;
   entries: { id: string; label: string; file: string; line: number }[];
@@ -61,7 +65,8 @@ export class BusinessEvidence {
   private facts: ReturnType<typeof collectStructures>;
   private calls = new Map<string, Point[]>();
   private callers = new Map<string, Point[]>();
-  private dispatch: import("./flowEvidence").Finding[];
+  private dispatch: Finding[];
+  private localPool?: { findings: Finding[]; pool: Finding[] };
   private score = new Map<string, number>();
   constructor(
     private revision: Revision,
@@ -86,17 +91,12 @@ export class BusinessEvidence {
       ? primary
       : candidates;
     this.facts = collectStructures(revision, new Set(this.files));
-    const allowed = new Set(this.files);
-    // Freeze this packet's evidence. A late worker cannot change fingerprints
-    // half way through an interactive run or trigger a new model request.
-    this.dispatch = (evidenceByRevision.get(revision)?.findings ?? [])
-      .filter(
-        (f) =>
-          (f.kind === "callback" || f.kind === "filter" || (f.kind === "call" && f.targets.length > 1)) &&
-          [f.site, ...f.targets, ...f.conditions, ...f.support, ...f.conflicts].every((r) => allowed.has(r.file)),
-      )
-      .sort((a, b) => Number(!!b.assembled) - Number(!!a.assembled))
-      .slice(0, 16);
+    // Freeze the overview. Newly started drills may use a later scoped snapshot.
+    this.dispatch = selectDispatch(
+      this.files,
+      evidenceByRevision.get(revision)?.findings ?? [],
+      this.facts.links,
+    ).selected;
     const weight = (p: Point, n: number) =>
       this.score.set(location(p), Math.max(this.score.get(location(p)) ?? 0, n));
     for (const [i, f] of this.files.entries()) {
@@ -132,6 +132,58 @@ export class BusinessEvidence {
       connect(this.callers, target, a);
     }
     for (const port of this.facts.ports) weight(port.source, 79);
+  }
+  private nearFocus(f: Finding, focus: SourceRef[], owners: Set<string>) {
+    if (focus.some((p) => location(p) === location(f.site) || f.targets.some((t) => location(p) === location(t))))
+      return true;
+    const siteOwner = this.owner(f.site)?.id;
+    if (siteOwner && owners.has(siteOwner)) return true;
+    for (const target of f.targets) {
+      const targetOwner = this.owner(target)?.id;
+      if (targetOwner && owners.has(targetOwner)) return true;
+    }
+    return false;
+  }
+  private localDispatch(focus: SourceRef[]) {
+    const findings = evidenceByRevision.get(this.revision)?.findings;
+    if (!findings?.length) return [];
+    const owners = new Set(focus.flatMap((p) => this.owner(p)?.id ?? []));
+    if (this.localPool?.findings !== findings)
+      this.localPool = { findings, pool: dispatchPool(this.files, findings, this.facts.links) };
+    const { pool } = this.localPool;
+    return takeDispatch(
+      pool.filter((f) => this.nearFocus(f, focus, owners)),
+      10,
+    ).selected;
+  }
+  private dispatchRows(dispatch: Finding[], refs: Map<string, SourceRef>) {
+    const selected = (refsIn: SourceRef[]) =>
+      distinctSites(refsIn)
+        .map((r) => this.id(r))
+        .filter((k) => refs.has(k));
+    return dispatch.flatMap((f) => {
+      const site = this.id(f.site),
+        targets = selected(f.targets);
+      if (!refs.has(site) || !targets.length || targets.length !== f.targets.length) return [];
+      const conditions = selected(f.conditions),
+        support = selected(f.support),
+        conflicts = selected(f.conflicts);
+      return [
+        {
+          kind: f.kind,
+          status: f.status,
+          site,
+          targets,
+          conditions,
+          support,
+          conflicts,
+          partial:
+            !!f.partial ||
+            distinctSites([...f.conditions, ...f.support, ...f.conflicts]).some((r) => !refs.has(this.id(r))),
+          producer: f.producer.name,
+        },
+      ];
+    });
   }
   private id(p: Point) {
     return this.ids.get(p.file) + ":" + p.line;
@@ -221,17 +273,15 @@ export class BusinessEvidence {
         }
       }
     }
-    if (!local && !legacy)
-      for (const f of this.dispatch) {
-        for (const ref of distinctSites([
-          f.site,
-          ...f.targets,
-          ...f.conflicts,
-          ...f.conditions,
-          ...f.support,
-        ]).slice(0, 18))
-          weight(ref, 125);
-      }
+    const activeDispatch = legacy ? [] : local ? this.localDispatch(focus) : this.dispatch;
+    if (local) for (const f of activeDispatch) for (const target of f.targets) mark(target, 84);
+    for (const f of activeDispatch) {
+      for (const ref of distinctSites([f.site, ...f.targets, ...f.conflicts, ...f.conditions, ...f.support]).slice(
+        0,
+        18,
+      ))
+        weight(ref, local ? 130 : 125);
+    }
     // Reserve real entry lines before spending the overview budget on neighbours.
     // Local drill-downs retain their own focus. Keep historical fingerprints intact.
     const entriesFirst = new Set(!local && !legacy ? this.facts.entries.map((e) => location(e.source)) : []);
@@ -393,34 +443,7 @@ export class BusinessEvidence {
               .slice(0, 60),
             guidance: this.guidance.trim() || undefined,
           };
-    if (discovery && this.dispatch.length) {
-      const selected = (refsIn: SourceRef[]) =>
-        distinctSites(refsIn)
-          .map((r) => this.id(r))
-          .filter((k) => refs.has(k));
-      discovery.alternatives = this.dispatch.flatMap((f) => {
-        const site = this.id(f.site),
-          targets = selected(f.targets);
-        if (!refs.has(site) || !targets.length || targets.length !== f.targets.length) return [];
-        const conditions = selected(f.conditions),
-          support = selected(f.support),
-          conflicts = selected(f.conflicts);
-        return [
-          {
-            kind: f.kind,
-            status: f.status,
-            site,
-            targets,
-            conditions,
-            support,
-            conflicts,
-            partial:
-              !!f.partial ||
-              distinctSites([...f.conditions, ...f.support, ...f.conflicts]).some((r) => !refs.has(this.id(r))),
-          },
-        ];
-      });
-    }
+    if (discovery && this.dispatch.length) discovery.alternatives = this.dispatchRows(this.dispatch, refs);
     if (discovery)
       for (const link of this.facts.links) {
         if (!link.target || !directCall(link) || link.source.file === link.target.file) continue;
@@ -429,10 +452,19 @@ export class BusinessEvidence {
         if (refs.has(from) && refs.has(to)) discovery.calls.push([from, to]);
         if (discovery.calls.length === 100) break;
       }
+    const candidates =
+      local && activeDispatch.length
+        ? this.dispatchRows(activeDispatch, refs).filter(
+            (c) =>
+              !compact ||
+              compact.candidates?.some((old) => old.site === c.site && old.targets.join() === c.targets.join()),
+          )
+        : undefined;
     return {
       unsampled: discovery ? this.files.filter((f) => sourceFile.test(f) && !chosen.has(f)) : undefined,
       dependencies: discovery ? dependencyProofs(this.facts.links) : undefined,
       discovery,
+      candidates: candidates?.length ? candidates : undefined,
       interactive: this.interactive,
       text: rows.join("\n"),
       lines: refs,
