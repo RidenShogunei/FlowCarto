@@ -71,6 +71,19 @@ test("single PyCG candidates survive when unresolved in the index and drop on ex
   assert.equal(withEdge.selected.length, 1);
   assert.equal(withEdge.selected[0].targets[0].file, "c.py");
   assert.equal(withEdge.omitted.length, 0);
+  // Issue #4, case C: an annotated parameter resolves the method while
+  // Python cannot bind all arguments. PyCG also supplies a precise column.
+  const call = {
+    kind: "call",
+    source: ref("a.py", 1),
+    target: resolved,
+    flow: { arguments: [], uncertain: true },
+  };
+  assert.equal(dispatchPool(Object.keys(revision.files), [findings[0]], [call]).length, 0);
+  assert.equal(
+    dispatchPool(Object.keys(revision.files), [findings[0]], [{ ...call, unresolved: true }]).length,
+    1,
+  );
 });
 
 test("multi, filter, and callback stay eligible while TypeScript and unknown singles drop out", () => {

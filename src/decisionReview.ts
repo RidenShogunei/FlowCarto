@@ -9,7 +9,14 @@ import { compareRules, guardDelta, ruleLabel } from "./ruleChanges";
 import { digest, location } from "./businessEvidence";
 import { credentialLiteral } from "./restrictedLine";
 
-type Caller = { source: SourceRef; name: string; candidate: boolean; target: SourceRef; received?: boolean };
+type Caller = {
+  source: SourceRef;
+  name: string;
+  candidate: boolean;
+  uncertain?: boolean;
+  target: SourceRef;
+  received?: boolean;
+};
 type Decision = {
   key: string;
   title: string;
@@ -100,15 +107,16 @@ export function decisionSeeds(
     lost: string[] = [];
   const { selected, omitted } = selectDispatch([...files], now.findings, facts.links);
   const incoming = new Map<string, Map<string, Caller>>();
-  function connect(source: SourceRef, target: SourceRef, candidate: boolean) {
+  function connect(source: SourceRef, target: SourceRef, candidate: boolean, uncertain = false) {
     const key = location(target),
       sites = incoming.get(key) ?? new Map<string, Caller>();
     const fn = owner(facts.nodes, source);
     const name = fn?.name ?? source.file;
-    if (!sites.has(callSite(source))) sites.set(callSite(source), { source, name, candidate, target });
+    if (!sites.has(callSite(source))) sites.set(callSite(source), { source, name, candidate, target, uncertain });
     incoming.set(key, sites);
   }
-  for (const l of facts.links) if (l.kind === "call" && l.target) connect(l.source, l.target, !!l.flow?.uncertain);
+  for (const l of facts.links)
+    if (l.kind === "call" && l.target) connect(l.source, l.target, false, !!l.flow?.uncertain);
   // Trace only verified upstream hops from each candidate's caller. Keep
   // this advisory path separate from the graph used by businessImpact.
   const roots = new Map<string, SourceRef[]>();
@@ -126,7 +134,7 @@ export function decisionSeeds(
       seen.add(fn.id);
       for (const entry of roots.get(fn.id) ?? []) found.set(location(entry), entry);
       for (const upstream of incoming.get(location(fn.source))?.values() ?? [])
-        if (!upstream.candidate && queue.length < 256) queue.push(upstream.source);
+        if (!upstream.candidate && !upstream.uncertain && queue.length < 256) queue.push(upstream.source);
     }
     return [...found.values()];
   }

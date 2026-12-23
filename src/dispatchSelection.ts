@@ -29,7 +29,9 @@ type Edges = Map<string, StructureLink[]>;
 function resolvedEdges(links: StructureLink[]) {
   const edges: Edges = new Map();
   for (const link of links) {
-    if (!link.target || link.pending || link.unresolved || link.flow?.uncertain || !directCall(link)) continue;
+    // Argument flow may be unknown even when the index resolved the call.
+    // Match the same endpoints as the direct-call packet, including those cases.
+    if (!link.target || link.pending || link.unresolved || !directCall(link)) continue;
     const key = edgeKey(link.source, link.target);
     const group = edges.get(key) ?? [];
     group.push(link);
