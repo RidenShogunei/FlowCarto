@@ -27,12 +27,17 @@ new Function("module", "exports", "require", bundle.outputFiles[0].text)(out, ou
 );
 const { connectRuntime, instanceId, endpoint, CanvasBridge } = out.exports;
 
-async function serve(t, { version, retire } = {}) {
+async function serve(t, { version, retire, interrupts = 0 } = {}) {
   const token = "a".repeat(64);
   const requests = [];
   const server = createServer(async (req, res) => {
     requests.push({ path: req.url, auth: req.headers.authorization });
     if (req.url === "/instance") {
+      if (interrupts > 0) {
+        interrupts--;
+        res.destroy();
+        return;
+      }
       if (version) res.setHeader("x-flowcarto-version", version);
       res.end(instanceId(token));
       return;
@@ -92,11 +97,12 @@ test("an upgrade retires the authenticated old service after saving and shares t
   t.after(() => rm(dir, { recursive: true, force: true }));
   let saves = 0;
   const old = await serve(t, {
+    interrupts: 1,
     retire: async () => {
       saves++;
     },
   });
-  const next = await serve(t, { version: "4.5.3" });
+  const next = await serve(t, { version: "4.5.4" });
   const record = join(dir, "private");
   await connectRuntime(dir, async () => old.url, record);
   let launches = 0;
@@ -105,7 +111,7 @@ test("an upgrade retires the authenticated old service after saving and shares t
     launches++;
     return next.url;
   };
-  const open = () => connectRuntime(dir, launch, record, "4.5.3");
+  const open = () => connectRuntime(dir, launch, record, "4.5.4");
   assert.deepEqual(await Promise.all([open(), open()]), [next.url, next.url]);
   assert.equal(launches, 1);
   assert.equal(await connectRuntime(dir, launch, record, "4.5.2"), next.url);

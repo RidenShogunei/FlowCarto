@@ -1644,4 +1644,10 @@ test("restored architectures wait for a ready index, rebuild verified structural
   assert.equal(calls(), 1);
   assert.equal(canvas.view.atlas.revision, 55);
   assert.equal(canvas.view.architectureRefresh.phase, "retained");
+  canvas.pause(false);
+  canvas.resumeFollowing();
+  assert.equal(canvas.view.enabled, true);
+  canvas.pause();
+  canvas.resumeFollowing();
+  assert.equal(canvas.view.enabled, false);
 });

@@ -329,7 +329,8 @@ async function monitor(root: string) {
               await scanning;
             }
           }
-        } else if (action?.type === "round") ai.startRound(action.revision);
+        } else if (action === "wake") ai.resumeFollowing();
+        else if (action?.type === "round") ai.startRound(action.revision);
         else if (action?.type === "decisionReview") {
           void ai.reviewDecision(action.revision, action.key, action.profile);
         } else if (action?.type === "sourceMode") ai.setFullSource(action.enabled);
@@ -364,6 +365,7 @@ async function serve(root: string) {
     assets.set("/icon.png", ["image/png", Buffer.from(FLOWCARTO_ICON, "base64")]);
   let host = "",
     lastVisit = Date.now(),
+    idlePaused = false,
     state: CanvasUpdate = { serial: 0, modelLabel: models.label };
   let current: Sources = {},
     original: Sources | undefined,
@@ -470,6 +472,10 @@ async function serve(root: string) {
     if (req.headers.authorization !== "Bearer " + token) return reject();
     if (closing && req.url !== "/stop") return reject(503);
     lastVisit = Date.now();
+    if (idlePaused && req.method === "GET" && req.url?.startsWith("/updates")) {
+      idlePaused = false;
+      worker.postMessage("wake");
+    }
     const reviewing = req.url === "/reviews";
     if ((reviewing || req.url === "/design") && (req.method === "GET" || req.method === "POST")) {
       try {
@@ -638,7 +644,10 @@ async function serve(root: string) {
     if (clients.size) return;
     const elapsed = Date.now() - lastVisit;
     if (elapsed > 600000) close();
-    else if (elapsed > 60000 && state.business?.enabled) worker.postMessage("idle");
+    else if (elapsed > 60000 && state.business?.enabled && !idlePaused) {
+      idlePaused = true;
+      worker.postMessage("idle");
+    }
   }, 30000);
   server.listen(0, "127.0.0.1", () => {
     const address = server.address();

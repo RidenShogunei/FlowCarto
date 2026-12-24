@@ -321,6 +321,9 @@ export class CanvasBusiness {
     this.persist();
     this.emit();
   }
+  resumeFollowing() {
+    if (this.automatic && !this.state.enabled) this.enable();
+  }
   modelChanged() {
     // Provider consent belongs to the connection. The verified map, sources,
     // accepted notes and pending child tasks still belong to this workspace.

@@ -29,15 +29,21 @@ function older(current: string | null, requested: string) {
   return first >= 0 && a[first] < b[first];
 }
 
-async function probe(address: string) {
+async function probe(address: string, attempts = 3) {
   const { origin, hash } = endpoint(address);
-  try {
-    const res = await fetch(origin + "/instance", { redirect: "error", signal: AbortSignal.timeout(3000) });
-    if (res.ok && (await res.text()) === instanceId(hash.slice(1)))
-      return { version: res.headers.get(runtimeVersionHeader) };
-  } catch (error) {
-    const cause = error instanceof Error ? (error.cause as NodeJS.ErrnoException | undefined) : undefined;
-    if (cause?.code !== "ECONNREFUSED") throw Error("暂时无法确认现有项目后台的状态，请稍后重试。");
+  for (let attempt = 1; ; attempt++) {
+    try {
+      const res = await fetch(origin + "/instance", { redirect: "error", signal: AbortSignal.timeout(4500) });
+      if (res.ok && (await res.text()) === instanceId(hash.slice(1)))
+        return { version: res.headers.get(runtimeVersionHeader) };
+      return undefined;
+    } catch (error) {
+      const cause = error instanceof Error ? (error.cause as NodeJS.ErrnoException | undefined) : undefined;
+      if (cause?.code === "ECONNREFUSED") return undefined;
+      // An interrupted loopback request does not prove that the service died.
+      if (attempt === attempts) throw Error("多次连接仍无法确认项目后台状态，请稍后重试。", { cause: error });
+      await wait(attempt * 300);
+    }
   }
 }
 
@@ -53,7 +59,7 @@ async function retire(address: string) {
   const deadline = Date.now() + 5000;
   while (Date.now() < deadline) {
     // An accepted /stop can close its socket during this last probe.
-    if (!(await probe(address).catch(() => undefined))) return;
+    if (!(await probe(address, 1).catch(() => undefined))) return;
     await wait(150);
   }
   throw Error("旧版项目后台尚未退出。");
