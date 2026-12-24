@@ -31,7 +31,10 @@ export function architectureMessages(packet: Packet, feedback?: string) {
             ]
           : []),
         "逐一检查模块间的协作，尤其是外部入口如何使用其他能力。每条边 refs 至少给出起点和终点模块各一个实现位置。paths 只列有实现证据的代表性业务路径，顺序引用已有边，复用模块，不用把所有模块连通。不要重复或无限展开。缺乏证据的关系省略。输出简体中文。",
-        feedback ? "修正 previousValidation 指出的具体问题。保持 kind 为 architecture，保留独立模块。" : "",
+        "每个节点都要单独填写 refs 字符串数组。files 和 inspect 各有用途，仍须为该节点列出实际实现行。找不到本轮有效引用时，省略该模块及引用它的边与路径。",
+        feedback
+          ? "先修正 previousValidation 指出的字段。必要时缩小到少数有确切实现引用的核心模块。保持 kind 为 architecture。"
+          : "",
       ].join("\n"),
     },
     {

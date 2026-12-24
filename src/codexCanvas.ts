@@ -78,12 +78,18 @@ async function monitor(root: string) {
       if (
         !resume &&
         previous &&
-        !failed &&
         availability === inventory &&
         Object.keys(previous).length === Object.keys(files).length &&
         Object.keys(files).every((k) => files[k] === previous![k])
-      )
+      ) {
+        // An I/O retry can recover the current snapshot without a source
+        // change. Keep its revision and any architecture request pinned to it.
+        if (failed) {
+          failed = false;
+          parentPort!.postMessage({ error: undefined });
+        }
         return;
+      }
       const source = Object.fromEntries(Object.entries(files).filter(([file]) => supported(file)));
       const saved = resume;
       if (saved) {
@@ -409,7 +415,7 @@ async function serve(root: string) {
       msg:
         | (Result & { business: BusinessView })
         | { business: BusinessView; evidence?: Sources }
-        | { error: string }
+        | { error: string | undefined }
         | { indexError: string | undefined }
         | { polling: true },
     ) => {

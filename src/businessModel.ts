@@ -172,6 +172,7 @@ const identifier = (value: unknown) =>
   Number.isSafeInteger(value) ? String(value) : typeof value === "string" ? value.trim() : "";
 export class BusinessValidationError extends Error {}
 export class BusinessConnectivityError extends BusinessValidationError {}
+export class BusinessReferenceError extends BusinessValidationError {}
 export function parseBusiness(content: string, packet: Packet, focus?: Focus): BusinessAnswer {
   const row = logicObject(content);
   const architecture =
@@ -185,19 +186,18 @@ export function parseBusiness(content: string, packet: Packet, focus?: Focus): B
   const refs = (value: unknown, where?: string) => {
     // A scalar is unambiguous only when it resolves to a real supplied line.
     const values = typeof value === "string" ? [value] : value;
-    if (!Array.isArray(values) || values.length > 12) {
-      if (where)
-        throw new BusinessValidationError(where + "缺少可用的源码引用，请用 refs 数组列出本轮提供的实现行。");
+    if (!Array.isArray(values)) {
+      if (where) throw new BusinessReferenceError(where + "缺少 refs 字符串数组，请引用本轮给出的实际实现行。");
       return [];
     }
     const selected = new Map<string, SourceRef>();
-    for (const id of values) {
+    for (const id of values.slice(0, 48)) {
       if (typeof id !== "string") continue;
       const point = packet.lines.get(id.trim()) ?? locations.get(id.trim().replace(/\\/g, "/"));
       if (point && /\.(?:py|[cm]?[jt]sx?)$/i.test(point.file)) selected.set(location(point), point);
     }
     if (where && !selected.size)
-      throw new BusinessValidationError(
+      throw new BusinessReferenceError(
         where + "无有效实现引用，请从本轮源码中逐字复制 F编号:行号，不能只引用文档。",
       );
     return [...selected.values()].slice(0, 6);

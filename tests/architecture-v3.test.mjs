@@ -101,6 +101,23 @@ test("architecture guidance is data and an independent library needs no fabricat
   assert.equal(single.architecture.paths.length, 0);
   assert.equal(single.nodes[0].projectRole, undefined);
 });
+test("an architecture can use valid listed evidence even if a model supplies redundant refs", () => {
+  const refs = [...Array.from({ length: 24 }, () => "F99:1"), "F1:2", "F1:2"];
+  const answer = parse({ ...example, nodes: [{ ...example.nodes[0], refs }, ...example.nodes.slice(1)] });
+  assert.deepEqual(
+    answer.layer.nodes[0].evidence.map((r) => [r.file, r.line]),
+    [["a.py", 2]],
+  );
+  assert.throws(
+    () =>
+      parse({
+        ...example,
+        nodes: [{ ...example.nodes[0], refs: { file: "F1", line: 2 } }, ...example.nodes.slice(1)],
+      }),
+    /缺少 refs 字符串数组/,
+  );
+});
+
 test("module identities survive response ids and model names, accepted paths preserve direction", () => {
   const graph = project(),
     again = project(parse({ ...example, nodes: [node("new", "新名称", 1)], edges: [] }));

@@ -28,7 +28,22 @@ test(
     await cp("examples/checkout", folder, { recursive: true });
     await writeFile(join(project, ".env"), "DEMO=true");
     const script = join(temp, "plugins/flowcarto/skills/flowcarto/scripts/canvas.cjs");
-    child = spawn(process.execPath, [script, project], {
+    const failNextScan = join(temp, "fail-next-scan");
+    const preload = join(temp, "inject-scan-error.cjs");
+    await writeFile(
+      preload,
+      `const fs = require("node:fs");
+       const fsp = require("node:fs/promises");
+       const realpath = fsp.realpath;
+       fsp.realpath = async function (path, ...args) {
+         if (path === ${JSON.stringify(project)} && fs.existsSync(${JSON.stringify(failNextScan)})) {
+           fs.unlinkSync(${JSON.stringify(failNextScan)});
+           throw Error("synthetic scan I/O timeout");
+         }
+         return realpath.call(this, path, ...args);
+       };`,
+    );
+    child = spawn(process.execPath, ["--require", preload, script, project], {
       windowsHide: true,
       env: { ...process.env, FLOWCARTO_DESIGN_HOME: join(temp, "definitions") },
       stdio: ["ignore", "pipe", "inherit"],
@@ -106,6 +121,20 @@ test(
     assert.equal((await source(start.revision, ".env")).status, 404);
     const entry = (s) => s.files.find((f) => f.path === file);
     assert.ok(entry(start).symbols.some((s) => s.name === "shippingFee"));
+
+    async function untilUpdate(matches) {
+      for (;;) {
+        const update = await (await request("/updates?since=" + serial)).json();
+        serial = update.serial;
+        if (matches(update)) return update;
+      }
+    }
+    await writeFile(failNextScan, "");
+    await writeFile(src, original);
+    const interrupted = await untilUpdate((update) => !!update.error);
+    assert.equal(interrupted.snapshot.revision, start.revision);
+    const recovered = await untilUpdate((update) => !update.error);
+    assert.equal(recovered.snapshot.revision, start.revision);
     await writeFile(src, current);
     const modified = await next();
     assert.equal(entry(modified).change, "修改");

@@ -14,6 +14,7 @@ import { reviewRetry } from "./reviewRetry";
 import {
   askBusiness,
   BusinessConnectivityError,
+  BusinessReferenceError,
   BusinessValidationError,
   messagesFor,
   parseBusiness,
@@ -556,7 +557,12 @@ export class BusinessRun {
         delete this.state.gaps[id];
         this.stalled.delete(id);
       } catch (error) {
-        if (error instanceof BusinessValidationError && (focus || error instanceof BusinessConnectivityError))
+        if (
+          error instanceof BusinessValidationError &&
+          (focus ||
+            error instanceof BusinessConnectivityError ||
+            (sent.interactive && error instanceof BusinessReferenceError))
+        )
           repair.add(id);
         else repair.delete(id);
         const reason = error instanceof Error ? error.message : "结果无法核对。";
