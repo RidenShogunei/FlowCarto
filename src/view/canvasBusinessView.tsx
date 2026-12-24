@@ -3,8 +3,10 @@ import { signalAt } from "./changeScope";
 import { EvidencePanel } from "./evidencePanel";
 import { useReview } from "./useReview";
 import { useDesign } from "./designBridge";
-import { useEffect, useRef, useState } from "react";
-import type { BusinessView, CanvasSnapshot } from "../canvasProtocol";
+import { editor } from "./canvasTransport";
+import { useCanvasOutline } from "./canvasSidebar";
+import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
+import type { BusinessView, CanvasSnapshot, FileText } from "../canvasProtocol";
 import type { BusinessChange } from "../businessChanges";
 import type { LogicAction, LogicAtlas, LogicLayer } from "../projectLogic";
 import type { SourceRef } from "../model";
@@ -67,6 +69,19 @@ function locate(atlas: LogicAtlas, path: string) {
     });
 }
 
+export function OpenSource({ file, revision, line }: { file: string; revision: number; line: number }) {
+  const host = editor;
+  if (!host) return null;
+  return (
+    <button
+      className="fc-open-source"
+      onClick={() => host.postMessage({ type: "canvasSource", file, revision, line })}
+    >
+      在编辑器打开 · L{line} ↗
+    </button>
+  );
+}
+
 function Evidence({
   refs,
   api,
@@ -82,9 +97,9 @@ function Evidence({
 }) {
   const [chosen, select] = useState(0);
   const ref = refs[chosen] ?? refs[0];
-  const [code, show] = useState<{ key: string; text: string }>();
+  const [code, show] = useState<{ key: string; text?: string; matchingRevision?: number }>();
   const revision = ref?.revision ?? base;
-  const key = JSON.stringify([ref?.file, revision]);
+  const key = JSON.stringify([ref?.file, revision, snapshot.revision]);
   useEffect(() => {
     if (!ref) return;
     let active = true;
@@ -92,11 +107,11 @@ function Evidence({
     api(url + "?" + new URLSearchParams({ revision: String(revision), file: ref.file }))
       .then(async (r) => {
         if (!r.ok) throw Error();
-        const text = (await r.json()).current;
-        if (active) show({ key, text });
+        const { current: text, matchingRevision } = (await r.json()) as FileText;
+        if (active) show({ key, text, matchingRevision });
       })
       .catch(() => {
-        if (active) show({ key, text: "" });
+        if (active) show({ key });
       });
     return () => {
       active = false;
@@ -104,6 +119,8 @@ function Evidence({
   }, [key, api]);
   if (!ref) return null;
   const lines = code?.key === key ? code.text?.split(/\r?\n/) : undefined;
+  const matches =
+    revision === snapshot.revision || (code?.key === key && code.matchingRevision === snapshot.revision);
   const start = Math.max(0, ref.line - 4);
   // Keep the actual expression intact, including parentheses, negation and
   // fallbacks. A model summary may mention only one side of a compound guard.
@@ -132,9 +149,9 @@ function Evidence({
           </pre>
         </details>
       )}
-      {!lines ? (
+      {code?.key !== key ? (
         <p>正在读取源码…</p>
-      ) : !code?.text ? (
+      ) : !lines ? (
         <p>该修订的源码暂不可用</p>
       ) : (
         <pre>
@@ -146,9 +163,10 @@ function Evidence({
           ))}
         </pre>
       )}
+      {lines && matches && <OpenSource file={ref.file} revision={snapshot.revision} line={ref.line} />}
       {snapshot.files.some((f) => f.path === ref.file) && (
-        <button onClick={() => jump(ref.file, revision === snapshot.revision ? ref.line : undefined)}>
-          {revision === snapshot.revision ? "查看完整文件和调用" : "查看当前文件与本轮差异"} →
+        <button onClick={() => jump(ref.file, matches ? ref.line : undefined)}>
+          {matches ? "查看完整文件和调用" : "查看当前文件与本轮差异"} →
         </button>
       )}
     </>
@@ -194,6 +212,7 @@ function Change({ item, jump }: { item: BusinessChange; jump: Jump }) {
 }
 
 export function BusinessCanvas({
+  home,
   view,
   snapshot,
   api,
@@ -201,6 +220,7 @@ export function BusinessCanvas({
   active,
   modelLabel,
 }: {
+  home?: Ref<(moduleId?: string) => void>;
   modelLabel?: string;
   view: BusinessView;
   snapshot: CanvasSnapshot;
@@ -224,6 +244,23 @@ export function BusinessCanvas({
       : raw;
   const review = useReview(items);
   const { design, control } = useDesign(raw?.layers.project);
+  useCanvasOutline(snapshot, atlas, design, view.localBase);
+  const [visit, revisit] = useState(0);
+  useImperativeHandle(
+    home,
+    () => (moduleId) => {
+      go([]);
+      show(undefined);
+      const camera = cameras.current.get("project");
+      if (camera) {
+        camera.scenario = camera.group = camera.route = undefined;
+        camera.moduleId = moduleId;
+      }
+      // A new navigation intent also leaves nested groups and an open review.
+      revisit((n) => n + 1);
+    },
+    [],
+  );
   const steps = atlas ? trail(atlas, names) : [];
   const path = steps.at(-1)?.path ?? "project";
   const layer = atlas?.layers[path];
@@ -298,7 +335,7 @@ export function BusinessCanvas({
       <span className={enabled ? "fc-on" : ""}>{enabled ? "智能更新已开启" : "智能更新已暂停"}</span>
       {!reading && reviewing?.status !== "failed" && !!shownProgress?.total && (
         <span>
-          {allChanges && full?.round ? "累计 " : ""}AI 已解读 {shownProgress.done}/{shownProgress.total}
+          {allChanges && full?.round ? "累计 " : ""}AI 已解读改动 {shownProgress.done}/{shownProgress.total}
         </span>
       )}
       {enabled && reviewing?.status === "failed" && (
@@ -455,15 +492,6 @@ export function BusinessCanvas({
     const direct = linked.filter((item) => relation(node, item) === "修改");
     return { linked, direct };
   });
-  const graph: LogicLayer = {
-    ...layer,
-    nodes: layer.nodes.map((n, i) => {
-      const note = marks[i].direct.find((c) => c.explanation)?.explanation;
-      return note && !layer.architecture && path === "project" && view.localBase === undefined
-        ? { ...n, rule: note.what }
-        : n;
-    }),
-  };
   const selected = panel?.kind === "node" ? layer.nodes[findStep(layer, panel.node)] : undefined;
   const wire = panel?.kind === "wire" ? layer.edges.find((e) => wireKey(layer, e) === panel.id) : undefined;
   const linked = selected
@@ -480,9 +508,7 @@ export function BusinessCanvas({
       show(undefined);
     } else show({ kind: "node", node });
   };
-  const first = items[0];
-  const summary =
-    path !== "project" ? layer.title : first && (first.explanation?.what ?? first.fact?.summary ?? first.headline);
+  const summary = path === "project" ? atlas.overview?.purpose : layer.title;
   return (
     <>
       {strip}
@@ -505,16 +531,12 @@ export function BusinessCanvas({
       </div>
       {notice}
       <div className="fc-round">
-        <button
-          className="fc-overview"
-          title={summary ?? atlas.overview?.purpose}
-          onClick={() => show({ kind: "changes" })}
-        >
+        <button className="fc-overview" title="查看本轮业务变化" onClick={() => show({ kind: "changes" })}>
           <b>
             {allChanges && full?.round ? "累计" : "本轮"} R{changes?.base ?? atlas.revision} → R{snapshot.revision}{" "}
             · {changes?.files ?? 0} 个文件 · {items.length} 处
           </b>
-          <span>{path === "project" ? (summary ?? atlas.overview?.purpose) : "查看项目全部改动 ›"}</span>
+          <span>{summary || "查看业务变化 ›"}</span>
         </button>
         {full?.round && (
           <button onClick={() => showAll(!allChanges)}>
@@ -544,34 +566,38 @@ export function BusinessCanvas({
       )}
       <div className="fc-body">
         <LogicPlot
-          key={path}
+          key={visit + ":" + path}
           projectLayer={atlas.layers.project}
+          childLayer={(index) => atlas.layers[path + "/" + index]}
+          renderEvidence={(refs) => (
+            <Evidence refs={refs} api={api} snapshot={snapshot} jump={jump} base={atlas.revision} />
+          )}
           reviewParent={locate(atlas, path).at(-1)}
           design={design}
           evidenceReport={view.evidenceReport}
           supplement={supplement}
           changes={changes?.revision === snapshot.revision ? changes : undefined}
           review={review}
-          reviewItems={(n) => marks[graph.nodes.indexOf(n)]?.direct ?? []}
+          reviewItems={(n) => marks[layer.nodes.indexOf(n)]?.direct ?? []}
           locateFile={jump}
           camera={cameras.current.get(path)!}
           partial={!!atlas.partial}
           path={path}
-          layer={graph}
+          layer={layer}
           selected={selected?.id ?? (panel?.kind === "wire" ? panel.id : undefined)}
           childrenAt={(i) => !!atlas.layers[path + "/" + i]}
           onContext={() => {}}
           hasChange={(n) =>
             "id" in n
-              ? !!marks[graph.nodes.indexOf(n)]?.direct.length
+              ? !!marks[layer.nodes.indexOf(n)]?.direct.length
               : items.some((i) => n.evidence.some((r) => touchesChange(r, i)))
           }
           affected={(n) => {
-            const m = marks[graph.nodes.indexOf(n)];
+            const m = marks[layer.nodes.indexOf(n)];
             return !!m?.linked.length && !m.direct.length;
           }}
           changeSummary={(n) => {
-            const selected = marks[graph.nodes.indexOf(n)];
+            const selected = marks[layer.nodes.indexOf(n)];
             const item = selected?.direct[0];
             return (
               item?.fact?.summary ??
@@ -581,7 +607,7 @@ export function BusinessCanvas({
             );
           }}
           changeLabel={(n) => {
-            const m = marks[graph.nodes.indexOf(n)];
+            const m = marks[layer.nodes.indexOf(n)];
             return m?.direct.some((i) => i.kind === "added")
               ? "新增"
               : m?.direct.length
@@ -669,17 +695,22 @@ export function BusinessCanvas({
                   </p>
                   {wire && !!linked.length && <h3>引用的源码有改动 · 需核对该条件</h3>}
                   {selected?.pending && <p>{selected.pending}</p>}
-                  {linked.map((item) => (
-                    <Change
-                      key={item.key}
-                      item={item}
-                      jump={(file, line) => {
-                        review.see(item);
-                        jump(file, line);
-                      }}
-                    />
-                  ))}
                   <Evidence refs={refs} api={api} snapshot={snapshot} jump={jump} base={atlas.revision} />
+                  {!!linked.length && (
+                    <details className="fc-related">
+                      <summary>相关改动 · {linked.length}</summary>
+                      {linked.map((item) => (
+                        <Change
+                          key={item.key}
+                          item={item}
+                          jump={(file, line) => {
+                            review.see(item);
+                            jump(file, line);
+                          }}
+                        />
+                      ))}
+                    </details>
+                  )}
                 </>
               ) : (
                 <p>业务图已经更新，请重新选择节点。</p>

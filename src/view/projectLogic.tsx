@@ -1258,6 +1258,7 @@ export function ProjectLogic({ data, model, live, send, configure }: Props) {
                     <LogicPlot
                       key={key}
                       projectLayer={atlas.layers.project}
+                      childLayer={(index) => atlas.layers[pathFor(path!, index)]}
                       reviewParent={parent}
                       design={design}
                       evidenceReport={model?.evidenceReport}

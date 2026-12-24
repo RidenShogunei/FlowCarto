@@ -1,3 +1,6 @@
+import type { ReactNode } from "react";
+import type { SourceRef } from "../model";
+import type { LogicAction, LogicLayer } from "../projectLogic";
 import type { moduleProjection } from "./moduleProjection";
 import type { BusinessChange } from "../businessChanges";
 import type { Review } from "./useReview";
@@ -7,6 +10,9 @@ export type MapModule = {
   id: string;
   title: string;
   summary: string;
+  pending?: string;
+  evidence: SourceRef[];
+  steps: LogicAction[];
   files: string[];
   items: BusinessChange[];
   branches: BusinessChange[];
@@ -34,6 +40,7 @@ type Shared = {
 export type MapReviewProps = Shared & { start: ReviewStart };
 export type MapPathProps = Shared & {
   current: MapModule;
+  renderEvidence?: (refs: SourceRef[]) => ReactNode;
   onReview: (start: ReviewStart) => void;
   onWire: (index: number) => void;
   onDrill?: () => void;
@@ -45,7 +52,11 @@ export const changeKind = { added: "新增", removed: "删除", edited: "修改"
 export const isUnread = (review: Review, c: BusinessChange) => ["new", "again"].includes(review.status(c));
 // Keep the projected indices for drill-down. Branch edges describe AI hypotheses,
 // never replace them with dependencies between their endpoints.
-export function mapData(model: ReturnType<typeof moduleProjection>, items: BusinessChange[]): MapData {
+export function mapData(
+  model: ReturnType<typeof moduleProjection>,
+  items: BusinessChange[],
+  childAt?: (index: number) => LogicLayer | undefined,
+): MapData {
   const { nodes, edges } = model.layer;
   const byIndex = new Map<number, MapModule>();
   const assigned = new Set<BusinessChange>();
@@ -53,11 +64,20 @@ export function mapData(model: ReturnType<typeof moduleProjection>, items: Busin
     if (node.addition === "branch" || node.capability?.key === "unassigned") return;
     const local = model.items[position];
     local.forEach((c) => assigned.add(c));
+    const source = model.sources[position];
+    // A group can aggregate several unrelated flows. Never concatenate them into a sequence.
+    const child =
+      source.length === 1 && !model.index.get(node.capability?.key ?? "")?.group
+        ? childAt?.(source[0])
+        : undefined;
     byIndex.set(position, {
       position,
       id: node.capability?.key ?? node.id ?? "node/" + position,
       title: node.title,
       summary: node.rule,
+      pending: node.pending,
+      evidence: node.evidence,
+      steps: child?.nodes ?? [],
       files: model.files[position],
       items: local,
       branches: [],

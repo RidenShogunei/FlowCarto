@@ -1,0 +1,108 @@
+.fc-sidebar {
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  background: var(--paper);
+  color: var(--text);
+  font-size: 13px;
+}
+.fc-sidebar button {
+  text-align: left;
+  border: none;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  overflow-wrap: anywhere;
+  padding: 5px 0;
+}
+.fs-header {
+  padding: 10px 12px 12px;
+  border-bottom: 1px solid var(--rule);
+}
+.fs-header > div,
+.fs-module > span {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.fs-header strong {
+  font-size: 15px;
+  overflow-wrap: anywhere;
+  color: var(--ink);
+}
+.fs-header input {
+  width: 100%;
+  border: 1px solid var(--strong-rule);
+  background: var(--surface);
+  color: var(--text);
+  padding: 8px;
+  border-radius: 6px;
+  font: inherit;
+  margin: 12px 0 8px;
+}
+.fc-sidebar .fs-shortcuts button {
+  text-align: center;
+  flex: 1;
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+}
+.fc-sidebar small,
+.fc-sidebar p {
+  color: var(--muted);
+  font-size: 12px;
+}
+.fc-sidebar p {
+  padding: 8px 12px;
+}
+.fs-scroll {
+  min-height: 0;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.fs-scroll summary {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--paper);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  padding: 9px 12px;
+  cursor: pointer;
+  border-bottom: 1px solid var(--rule);
+}
+.fs-scroll button {
+  display: block;
+  width: 100%;
+  padding: 9px 12px;
+  color: var(--ink);
+  border-bottom: 1px solid var(--rule);
+}
+.fs-module > small {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  margin-top: 4px;
+  line-height: 1.55;
+}
+.fs-scroll .fs-file,
+.fs-scroll .fs-symbol {
+  font: 12px/1.5 var(--mono);
+}
+.fs-scroll .fs-symbol {
+  padding: 5px 12px 5px 24px;
+  color: var(--accent);
+}
+.fc-sidebar button:hover,
+.fc-sidebar .fs-shortcuts button:hover {
+  color: var(--accent);
+  background: var(--accent-well);
+}
+.fc-sidebar :focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}

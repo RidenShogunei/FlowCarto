@@ -143,7 +143,7 @@ export function ArchitectureMap({ Plot, ...props }: PlotProps & { Plot: Componen
     else open({ mode: "edge", label: e.when, ...e.evidence[0] });
   };
   const { review, camera } = props;
-  const data = mapData(model, changed);
+  const data = mapData(model, changed, props.childLayer);
   const [detailed, detail] = useState(false);
   const [page, setPage] = useState(camera.moduleId);
   const [selected, setSelected] = useState(camera.moduleId);
@@ -262,13 +262,12 @@ export function ArchitectureMap({ Plot, ...props }: PlotProps & { Plot: Componen
             <div className="am-spacer" />
             {!module && !queue && <button onClick={() => detail(true)}>完整连线</button>}
             {reviewing ? (
-              <button onClick={back}>← 返回{module ? "模块" : "总览"}</button>
+              <button className="am-primary" onClick={back}>
+                ← 返回{module ? "业务逻辑" : "总览"}
+              </button>
             ) : (
               !!changed.length && (
-                <button
-                  className="am-primary"
-                  onClick={() => onReview(module?.items.length ? { moduleId: module.id } : {})}
-                >
+                <button onClick={() => onReview(module?.items.length ? { moduleId: module.id } : {})}>
                   {module?.items.length
                     ? "审阅本模块　" + module.items.length
                     : "审阅改动　" + changed.filter((c) => !isUnread(review, c)).length + " / " + changed.length}
@@ -471,6 +470,7 @@ export function ArchitectureMap({ Plot, ...props }: PlotProps & { Plot: Componen
               <MapPath
                 key={module.id}
                 current={module}
+                renderEvidence={props.renderEvidence}
                 data={data}
                 review={review}
                 onReview={onReview}
@@ -479,7 +479,7 @@ export function ArchitectureMap({ Plot, ...props }: PlotProps & { Plot: Componen
                 onModule={inspecting ? inspect : onModule}
                 locateFile={locateFile}
                 onDrill={
-                  sources[module.position].length || index.get(module.id)?.group
+                  sources[module.position].some(props.childrenAt) || index.get(module.id)?.group
                     ? () => {
                         if (index.get(module.id)?.group) {
                           top();

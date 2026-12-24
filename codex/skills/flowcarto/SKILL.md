@@ -5,7 +5,7 @@ description: Open an interactive live code canvas (实时画布、模型设置�
 
 # FlowCarto
 
-Use 架构总览 to open a module, then follow its upstream or downstream links. Open a change for review. 完整连线 shows the full graph, including inferred branches. 原图下钻 opens the underlying steps or evidence.
+Use 架构总览 to open a module. Select a business step to inspect its 源码依据. 展开流程图 shows the underlying steps and conditions. Follow neighboring modules to trace handoffs. 审阅本模块 opens changes for review. 完整连线 shows the full graph, including inferred branches.
 
 The live canvas includes 关键决策 below 实现路径. Distinguish candidate callers from verified dependencies and estimated explanation coverage from task completion. AI 补充分析 sends filtered nearby source to the selected model only on an explicit request and leaves the saved map unchanged.
 

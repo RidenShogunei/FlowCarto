@@ -1,9 +1,11 @@
 import * as vscode from "vscode";
 import { existsSync } from "node:fs";
+import { realpath } from "node:fs/promises";
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { join } from "node:path";
+import { isAbsolute, join, relative, sep } from "node:path";
 import { promisify } from "node:util";
+import { validDestination, type CanvasDestination, type CanvasOutline } from "./canvasNavigation";
 import { endpoint } from "./projectRuntime";
 import { isTheme, type Theme } from "./workbenchThemes";
 
@@ -13,7 +15,13 @@ export function sharedAvailable(context: vscode.ExtensionContext) {
   return vscode.workspace.isTrusted && !!context.extensionPath && existsSync(script(context));
 }
 
-type CanvasAction = { type: "openCanvas" | "sidebarReady" } | { type: "workbenchTheme"; theme: unknown };
+type CanvasAction =
+  | { type: "openCanvas" | "sidebarReady" }
+  | { type: "canvasSource"; file: string; revision: number; line: number }
+  | { type: "canvasOutline"; outline?: CanvasOutline }
+  | { type: "canvasNavigate"; target: CanvasDestination }
+  | { type: "workbenchTheme"; theme: unknown };
+type MainPanel = { view: vscode.WebviewPanel; attached: boolean; outline?: CanvasOutline };
 type Request = {
   id: number;
   type: "canvasRequest" | "canvasAbort";
@@ -32,6 +40,48 @@ export async function startCanvas(runtime: string, root: string) {
     encoding: "utf8",
   });
   return endpoint(stdout.trim());
+}
+
+// A webview path alone cannot authorize opening a document. Check the indexed
+// revision on the same authenticated service and reject links leaving the root.
+async function openCanvasSource(
+  folder: vscode.WorkspaceFolder,
+  url: URL,
+  { file, revision, line }: Extract<CanvasAction, { type: "canvasSource" }>,
+  column: vscode.ViewColumn,
+  allowed: () => boolean,
+) {
+  if (
+    typeof file !== "string" ||
+    !file ||
+    /[:\\\x00]/.test(file) ||
+    file.split("/").some((part) => !part || part === "." || part === "..") ||
+    !Number.isSafeInteger(revision) ||
+    !Number.isSafeInteger(line) ||
+    line < 1
+  )
+    return;
+  const response = await fetch(url.origin + "/file?" + new URLSearchParams({ file, revision: String(revision) }), {
+    redirect: "error",
+    signal: AbortSignal.timeout(10000),
+    headers: { Authorization: "Bearer " + url.hash.slice(1) },
+  });
+  const text = response.ok ? (await response.json()).current : undefined;
+  if (typeof text !== "string") throw Error("文件或修订已变化，请在画布里重新定位。");
+  const uri = vscode.Uri.joinPath(folder.uri, file);
+  const local = relative(await realpath(folder.uri.fsPath), await realpath(uri.fsPath));
+  if (!local || isAbsolute(local) || local === ".." || local.startsWith(".." + sep) || !allowed()) return;
+  const document = await vscode.workspace.openTextDocument(uri);
+  const normalize = (s: string) => s.replace(/^\uFEFF/, "").replaceAll("\r\n", "\n");
+  if (line > document.lineCount || normalize(document.getText()) !== normalize(text))
+    throw Error("编辑器内容与当前画布不同，请在画布中核对该修订的源码。");
+  const pos = new vscode.Position(line - 1, 0);
+  if (allowed())
+    await vscode.window.showTextDocument(document, {
+      viewColumn: column,
+      preview: true,
+      selection: new vscode.Range(pos, pos),
+    });
 }
 
 // Same bundle as Codex. Keep the token and access to loopback on the host.
@@ -56,7 +106,14 @@ export class CanvasBridge {
   }
   async receive(m: Request | CanvasAction) {
     if (this.disposed || !m) return;
-    if (m.type === "openCanvas" || m.type === "sidebarReady" || (m.type === "workbenchTheme" && "theme" in m)) {
+    if (
+      m.type === "openCanvas" ||
+      m.type === "sidebarReady" ||
+      m.type === "canvasSource" ||
+      m.type === "canvasOutline" ||
+      m.type === "canvasNavigate" ||
+      (m.type === "workbenchTheme" && "theme" in m)
+    ) {
       if (this.allowed()) await this.action?.(m);
       return;
     }
@@ -139,7 +196,7 @@ function renderShared(
 }
 
 export class SharedCanvases {
-  private panels = new Map<string, { view: vscode.WebviewPanel; attached: boolean }>();
+  private panels = new Map<string, MainPanel>();
   private pending = new Map<string, Promise<URL>>();
   private sidebars = new Map<string, vscode.Webview>();
   private views = new Set<vscode.Webview>();
@@ -166,11 +223,13 @@ export class SharedCanvases {
   private async syncSidebar(key: string) {
     const view = this.sidebars.get(key);
     const panel = this.panels.get(key);
-    if (view)
-      await view.postMessage({
-        type: "mainCanvasVisible",
-        visible: panel?.attached === true && panel.view.visible,
-      });
+    if (!view) return;
+    const visible = panel?.attached === true && panel.view.visible;
+    await view.postMessage({
+      type: "mainCanvasVisible",
+      visible,
+      ...(visible && panel.outline ? { outline: panel.outline } : {}),
+    });
   }
   async attach(folder: vscode.WorkspaceFolder, webview: vscode.Webview, options: CanvasOptions) {
     const { current, surface } = options;
@@ -184,7 +243,28 @@ export class SharedCanvases {
       () => this.allowed(folder) && current(),
       async (message) => {
         try {
+          if (message.type === "canvasSource")
+            await openCanvasSource(
+              folder,
+              url,
+              message,
+              surface === "editor" ? vscode.ViewColumn.Beside : vscode.ViewColumn.Active,
+              () => this.allowed(folder) && current(),
+            );
+          const main = this.panels.get(key);
+          if (surface === "editor" && main?.view.webview === webview && message.type === "canvasOutline") {
+            main.outline = message.outline;
+            if (main.view.visible) await this.syncSidebar(key);
+          }
           if (surface === "sidebar") {
+            if (
+              message.type === "canvasNavigate" &&
+              main?.attached &&
+              main.view.visible &&
+              main.outline &&
+              validDestination(main.outline, message.target)
+            )
+              await main.view.webview.postMessage({ type: "canvasNavigate", target: message.target });
             if (message.type === "sidebarReady") await this.syncSidebar(key);
             if (message.type === "openCanvas") await this.open(folder);
           }

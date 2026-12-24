@@ -47,6 +47,10 @@ async function serve(t, { version, retire, interrupts = 0 } = {}) {
       res.end();
       return;
     }
+    if (req.url === "/file?file=order.ts&revision=7") {
+      res.end(JSON.stringify({ current: "// example\nexport const order = 1;" }));
+      return;
+    }
     if (retire && req.method === "POST" && req.url === "/stop") {
       await retire();
       res.once("finish", () => {
@@ -156,7 +160,14 @@ test("the sidebar opens the same shared viewer in the main editor group and keep
   const canvas = join(extensionPath, "dist", "canvas");
   await mkdir(canvas, { recursive: true });
   await writeFile(join(canvas, "canvas.cjs"), "console.log(" + JSON.stringify(url) + ");");
-  const editor = await workbenchHost({ files: { "order.ts": "export const order = 1;" }, extensionPath });
+  const root = join(extensionPath, "demo");
+  await mkdir(root);
+  await writeFile(join(root, "order.ts"), "// example\nexport const order = 1;");
+  const editor = await workbenchHost({
+    root: root.replaceAll("\\", "/"),
+    files: { "order.ts": "export const order = 1;" },
+    extensionPath,
+  });
   t.after(() => editor.dispose());
   const sidebar = await editor.sidebar();
   const sharedAssets = /dist\/canvas\/viewer\.js/;
@@ -176,6 +187,53 @@ test("the sidebar opens the same shared viewer in the main editor group and keep
   assert.match(main.webview.html, /data-workbench-theme="paper"/);
   assert.equal(main.title, "FlowCarto · 项目画布 · demo");
   assert.equal(main.viewColumn, editor.host.vscode.ViewColumn.Active);
+  const opened = [];
+  const vscode = editor.host.vscode;
+  vscode.workspace.openTextDocument = async (uri) => ({
+    uri,
+    lineCount: 2,
+    getText: () => "// example\r\nexport const order = 1;",
+  });
+  vscode.window.showTextDocument = async (doc, options) => opened.push({ doc, options });
+  const source = { type: "canvasSource", file: "order.ts", revision: 7, line: 2 };
+  await main.webview.send(source);
+  assert.equal(opened[0].options.viewColumn, vscode.ViewColumn.Beside);
+  assert.equal(opened[0].options.selection.start.line, 1);
+  await main.webview.send({ ...source, file: "../no.ts" });
+  await main.webview.send({ ...source, line: 0 });
+  await assert.rejects(main.webview.send({ ...source, revision: 8 }), /修订已变化/);
+  vscode.workspace.openTextDocument = async () => ({ lineCount: 2, getText: () => "edited locally" });
+  await assert.rejects(main.webview.send(source), /编辑器内容与当前画布不同/);
+  assert.equal(opened.length, 1);
+  const outline = {
+    project: "demo",
+    revision: 1,
+    modules: [{ id: "order", title: "下单" }],
+    files: [{ path: "order.ts", symbols: [{ name: "check", line: 8 }] }],
+  };
+  await main.webview.send({ type: "canvasOutline", outline });
+  const paired = { type: "mainCanvasVisible", visible: true, outline };
+  assert.deepEqual(sidebar.webview.posted.at(-1), paired);
+  await sidebar.webview.send({ type: "sidebarReady" });
+  assert.deepEqual(sidebar.webview.posted.at(-1), paired);
+  const send = (target) => sidebar.webview.send({ type: "canvasNavigate", target });
+  for (const target of [
+    { kind: "overview" },
+    { kind: "module", id: "order" },
+    { kind: "file", file: "order.ts", line: 8 },
+  ]) {
+    await send(target);
+    assert.deepEqual(main.webview.posted.at(-1), { type: "canvasNavigate", target });
+  }
+  const count = main.webview.posted.length;
+  await send({ kind: "file", file: "../outside.ts", line: 1 });
+  await send({ kind: "file", file: "order.ts", line: 99 });
+  await send({ kind: "module", id: "not-in-this-project" });
+  await main.setVisible(false);
+  await send({ kind: "overview" });
+  assert.equal(main.webview.posted.length, count);
+  await main.setVisible(true);
+  assert.deepEqual(sidebar.webview.posted.at(-1), paired);
   await editor.command("logicWorkbench.open");
   assert.equal(editor.panels.length, 1);
   await sidebar.webview.send({ type: "workbenchTheme", theme: "emerald" });

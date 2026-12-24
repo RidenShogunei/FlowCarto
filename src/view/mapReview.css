@@ -311,6 +311,22 @@
   font-size: 18px;
   font-weight: 600;
 }
+.mr-jumps {
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+  margin: 8px 0 14px;
+}
+.mr-jumps button {
+  max-width: 100%;
+  text-align: left;
+  color: var(--accent);
+  overflow-wrap: anywhere;
+}
+.mr-jumps .mr-chip {
+  background: var(--accent-well);
+  margin: 0;
+}
 .mr-sum {
   margin: 0 0 14px;
   color: var(--muted);

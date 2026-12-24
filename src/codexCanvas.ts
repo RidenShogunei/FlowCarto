@@ -633,7 +633,11 @@ async function serve(root: string) {
         file = params.get("file") ?? "";
       if (!atlas || params.get("revision") !== String(atlas.revision)) return reject(409);
       if (!supported(file) || !Object.hasOwn(evidence, file)) return reject(404);
-      return json(res, { current: evidence[file] } satisfies FileText);
+      return json(res, {
+        current: evidence[file],
+        matchingRevision:
+          Object.hasOwn(current, file) && current[file] === evidence[file] ? state.snapshot?.revision : undefined,
+      } satisfies FileText);
     }
     if (path === "/file") {
       if (params.get("revision") !== String(state.snapshot?.revision)) return reject(409);

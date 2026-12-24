@@ -11,7 +11,9 @@ import "./projectLogic.css";
 import { LogicPlot, wireKey, type Camera } from "./instrumentPlot";
 import { applyTheme, Icon, ThemePicker } from "./instruments";
 import { CanvasSettings } from "./canvasSettings";
-import { BusinessCanvas } from "./canvasBusinessView";
+import { CanvasSidebar } from "./canvasSidebar";
+import type { CanvasOutline, CanvasDestination } from "../canvasNavigation";
+import { BusinessCanvas, OpenSource } from "./canvasBusinessView";
 import "./codexCanvas.css";
 
 const token = editor ? null : location.hash.slice(1) || sessionStorage.getItem("canvas");
@@ -99,6 +101,7 @@ function Source({
   return (
     <>
       <div className="fc-title">{file.path}</div>
+      {data?.current !== undefined && <OpenSource file={file.path} revision={snapshot.revision} line={line} />}
       <div className="fc-tags">
         {file.symbols.map((s, i) => (
           <button
@@ -177,6 +180,7 @@ function App({ visible }: { visible: boolean }) {
   const business = mode
     ? mode === "business"
     : !!(state.business?.enabled || state.business?.atlas || state.business?.error || state.business?.cacheError);
+  const businessHome = useRef<((moduleId?: string) => void) | null>(null);
   const [folder, dir] = useState("");
   const [query, search] = useState("");
   const [page, turn] = useState(0);
@@ -235,6 +239,29 @@ function App({ visible }: { visible: boolean }) {
     };
   }, [stopped, visible]);
   const data = state.snapshot;
+  function jump(file: string, line = 1) {
+    switchMode("source");
+    navigate(file.slice(0, file.lastIndexOf("/") + 1));
+    show({ kind: "file", focus: { file, line } });
+  }
+  useEffect(() => {
+    if (!editor || document.body.dataset.surface !== "editor" || !data || stopped) return;
+    const receive = ({ data: message }: MessageEvent<{ type: string; target: CanvasDestination }>) => {
+      if (message?.type !== "canvasNavigate") return;
+      const target = message.target;
+      if (target.kind === "file") {
+        if (data.files.some((f) => f.path === target.file)) jump(target.file, target.line);
+      } else if (target.kind === "source") {
+        switchMode("source");
+        navigate("");
+      } else {
+        switchMode("business");
+        businessHome.current?.(target.kind === "module" ? target.id : undefined);
+      }
+    };
+    window.addEventListener("message", receive);
+    return () => window.removeEventListener("message", receive);
+  }, [data, stopped]);
   const graph = useMemo(() => data && canvasLayer(data, folder, query, page), [data, folder, query, page]);
   if (stopped) return <div className="fc-wait">已停止监听。请关闭当前页面后重新打开 FlowCarto。</div>;
   if (!graph || !data)
@@ -317,7 +344,10 @@ function App({ visible }: { visible: boolean }) {
               className="fc-stop"
               onClick={async () => {
                 try {
-                  if ((await api("/stop", "POST")).ok) stop(true);
+                  if ((await api("/stop", "POST")).ok) {
+                    editor?.postMessage({ type: "canvasOutline" });
+                    stop(true);
+                  }
                 } catch {
                   report("连接已断开");
                 }
@@ -341,11 +371,8 @@ function App({ visible }: { visible: boolean }) {
             api={api}
             active={visible && business && !settings}
             modelLabel={state.modelLabel}
-            jump={(file, line) => {
-              switchMode("source");
-              navigate(file.slice(0, file.lastIndexOf("/") + 1));
-              show({ kind: "file", focus: { file, line } });
-            }}
+            home={businessHome}
+            jump={jump}
           />
         </section>
       )}
@@ -497,12 +524,16 @@ function App({ visible }: { visible: boolean }) {
 }
 
 function CanvasSurface() {
-  const [mainVisible, showShortcut] = useState(false);
+  const [mainVisible, setVisible] = useState(false);
+  const [outline, setOutline] = useState<CanvasOutline>();
   const sidebar = editor && document.body.dataset.surface === "sidebar" ? editor : undefined;
   useEffect(() => {
     if (!sidebar) return;
     const receive = (event: MessageEvent) => {
-      if (event.data?.type === "mainCanvasVisible") showShortcut(event.data.visible === true);
+      if (event.data?.type === "mainCanvasVisible") {
+        setVisible(event.data.visible === true);
+        setOutline(event.data.outline);
+      }
     };
     window.addEventListener("message", receive);
     sidebar.postMessage({ type: "sidebarReady" });
@@ -511,12 +542,11 @@ function CanvasSurface() {
   return (
     <>
       {mainVisible && sidebar && (
-        <section className="fc-shortcut" aria-label="FlowCarto 项目画布">
-          <p>项目画布已在主区展开</p>
-          <button className="fc-stop" onClick={() => sidebar.postMessage({ type: "openCanvas" })}>
-            聚焦画布
-          </button>
-        </section>
+        <CanvasSidebar
+          outline={outline}
+          focus={() => sidebar.postMessage({ type: "openCanvas" })}
+          navigate={(target) => sidebar.postMessage({ type: "canvasNavigate", target })}
+        />
       )}
       <div hidden={mainVisible}>
         <App visible={!mainVisible} />

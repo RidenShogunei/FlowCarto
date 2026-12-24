@@ -307,7 +307,8 @@ test("multi-entry overviews group real routes without folding a return into anot
     }),
   );
   assert.match(html, /全局业务/);
-  assert.match(html, /数量改为按件计算/);
+  assert.match(html, /<small>validate detail<\/small>/);
+  assert.match(html, /本轮改动 · 数量改为按件计算/);
   assert.match(html, /其他接入与新增/);
   assert.match(html, /全部连线/);
   assert.equal(businessRoutes({ ...layer, nodes: nodes.slice(0, 5) }).length, 0);

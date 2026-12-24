@@ -259,6 +259,8 @@ function ExpandedPlot({
   review?: Review;
   reviewParent?: LogicAction;
   projectLayer?: LogicLayer;
+  childLayer?: (index: number) => LogicLayer | undefined;
+  renderEvidence?: import("./mapData").MapPathProps["renderEvidence"];
   reviewItems?: (n: LogicAction) => BusinessChange[];
   reviewContainer?: (i: number) => boolean;
   nodeProgress?: (n: LogicAction) => NodeProgress | undefined;
@@ -551,7 +553,7 @@ function ExpandedPlot({
                 changed = !!review?.count || impact || hasChange(n),
                 chosen = focus === p.id;
               const summary = changeSummary?.(n);
-              const useChangeSummary = !!summary && !layer.architecture;
+              const useChangeSummary = !n.rule && !!summary;
               const matched = highlighted && n.scenes?.includes(highlighted);
               const neighbor = related(p.id);
               const muted = reviewing

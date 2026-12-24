@@ -65,7 +65,7 @@ function pathLayout(width: number, up: Peer[], down: Peer[]) {
   }
   return { center, peers: [...place(up, true), ...place(down, false)], height };
 }
-type Tab = "changes" | "branches" | "files";
+type Tab = "logic" | "changes" | "branches" | "files";
 export function MapPath({
   data,
   review,
@@ -74,13 +74,30 @@ export function MapPath({
   onModule,
   onReview,
   locateFile,
+  renderEvidence,
   onDrill,
   onWire,
 }: MapPathProps) {
   const root = useRef<HTMLDivElement>(null),
     uid = useId();
   const [width, resize] = useState(0);
-  const [tab, select] = useState<Tab>("changes");
+  const [tab, select] = useState<Tab>("logic");
+  const [stepId, chooseStep] = useState<string>();
+  const step = current.steps.find((s) => (s.id ?? s.title) === stepId) ?? current.steps[0];
+  const refs = step?.evidence.length ? step.evidence : current.evidence;
+  const sidebar = useRef<HTMLDivElement>(null);
+  const reveal = (next: Tab) => {
+    select(next);
+    const pane = sidebar.current;
+    if (!pane) return;
+    pane.scrollTop = 0;
+    if (pane.offsetTop > 0 && getComputedStyle(pane.parentElement!).flexDirection === "column")
+      pane.scrollIntoView({ block: "start" });
+  };
+  const selectLogic = (id?: string) => {
+    chooseStep(id);
+    reveal("logic");
+  };
   const [choice, choose] = useState<{ peer: string; incoming: boolean }>();
   useEffect(() => {
     const observer = new ResizeObserver(([e]) => {
@@ -103,25 +120,31 @@ export function MapPath({
   const layout = pathLayout(size, up, down);
   const choices = layout.peers.find((p) => p.node.id === choice?.peer && p.incoming === choice.incoming)?.links;
   const open = (itemKey?: string) => onReview({ moduleId: current.id, itemKey });
-  const unread = current.items.filter((c) => isUnread(review, c));
   const card = (node: MapModule, pos: { x: number; y: number; w: number }, role: string) => (
     <button
       className="mp-node"
       data-current={node === current}
       style={{ left: pos.x, top: pos.y, width: pos.w }}
       title={node.title}
-      disabled={node === current && !node.items.length}
-      onClick={() => (node === current ? open() : onModule(node.id))}
+      disabled={node === current && !onDrill}
+      onClick={() => (node === current ? onDrill?.() : onModule(node.id))}
     >
       <small>{role}</small>
       <strong>{node.title}</strong>
-      <small>{node.items.length} 处改动</small>
+      <small>
+        {node === current && onDrill
+          ? current.steps.length
+            ? "展开流程图 ↗"
+            : "打开分组 ↗"
+          : node.files.length + " 个文件"}
+      </small>
     </button>
   );
   const tabs = [
+    ["logic", "源码依据", refs.length],
+    ["files", "文件", current.files.length],
     ["changes", "改动", current.items.length],
     ["branches", "AI 分支", current.branches.length],
-    ["files", "文件", current.files.length],
   ] as const;
   return (
     <div className="mp">
@@ -130,7 +153,7 @@ export function MapPath({
           <button onClick={onBack} aria-label="返回上一级">
             ←
           </button>
-          <h2>模块路径</h2>
+          <h2>业务逻辑</h2>
           <select value={current.id} aria-label="切换模块" onChange={(e) => onModule(e.target.value)}>
             {data.modules.map((m) => (
               <option key={m.id} value={m.id}>
@@ -139,109 +162,178 @@ export function MapPath({
             ))}
           </select>
         </div>
-        <p>
-          {layout.peers.length ? "点击相邻模块沿路径探索，点击连线说明查看依据" : "当前模块暂无直接上下游关系"}
-        </p>
-        <div className="mp-board" ref={root}>
-          <div className="mp-track" style={{ height: layout.height, width: size }}>
-            <svg width={size} height={layout.height} aria-hidden="true">
-              {layout.peers.map(({ d, incoming }, i) => {
-                const color = incoming ? "var(--changed-wire)" : "var(--caution)";
-                return (
-                  <g key={i}>
-                    <marker id={uid + i} markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto">
-                      <path d="M0 0L6 3L0 6Z" fill={color} />
-                    </marker>
-                    <path fill="none" stroke={color} strokeWidth="1.7" markerEnd={"url(#" + uid + i + ")"} d={d} />
-                  </g>
-                );
-              })}
-            </svg>
-            {layout.peers.map((p) => (
-              <div key={p.links[0].index}>
-                {card(p.node, p, p.incoming ? "上游" : "下游")}
+        <section className="mp-logic">
+          <h2>{current.title}</h2>
+          <p>{current.summary}</p>
+          {current.pending && <p className="mp-pending">{current.pending}</p>}
+          <div className="mp-top">
+            <strong>{current.steps.length ? "业务步骤 · " + current.steps.length : "模块依据"}</strong>
+            {onDrill && (
+              <button className="mp-drill" onClick={onDrill}>
+                {current.steps.length ? "展开流程图 ↗" : "打开分组 ↗"}
+              </button>
+            )}
+          </div>
+          {current.steps.length ? (
+            current.steps.map((s, i) => {
+              const first = s.evidence[0];
+              return (
                 <button
-                  className="mp-label"
-                  title={p.links.map((l) => l.label).join(" / ")}
-                  style={{ left: p.caption.x, top: p.caption.y, maxWidth: Math.min(p.w, 180) }}
-                  onClick={() =>
-                    p.links.length === 1
-                      ? onWire(p.links[0].index)
-                      : choose({ peer: p.node.id, incoming: p.incoming })
-                  }
+                  key={s.id ?? i}
+                  className="mp-step"
+                  aria-pressed={step === s && tab === "logic"}
+                  onClick={() => selectLogic(s.id ?? s.title)}
                 >
-                  {p.links.length > 1 ? p.links.length + " 条关系" : p.links[0].label.split(" · ").at(-1)}
+                  <strong>
+                    {s.addition ? "新增 · " : ""}
+                    {s.title}
+                  </strong>
+                  <span>{s.rule}</span>
+                  {s.pending && <small className="mp-pending">{s.pending}</small>}
+                  {first && (
+                    <small>
+                      {first.file} · L{first.line}　查看代码 ↗
+                    </small>
+                  )}
                 </button>
-              </div>
-            ))}
-            {card(current, layout.center, "当前模块")}
+              );
+            })
+          ) : (
+            <>
+              {!current.pending && !onDrill && <p>暂无已核对的下层步骤，可先查看源码。</p>}
+              {current.evidence.length > 0 && (
+                <button className="mp-ref" onClick={() => selectLogic()}>
+                  查看源码依据 · {current.evidence.length} 处
+                </button>
+              )}
+              {!current.evidence.length && current.files.length > 0 && (
+                <button className="mp-ref" onClick={() => reveal("files")}>
+                  查看模块文件
+                </button>
+              )}
+            </>
+          )}
+        </section>
+        <section className="mp-relations">
+          <strong>上下游关系</strong>
+          <p>
+            {layout.peers.length ? "点击相邻模块沿路径探索，点击连线说明查看依据" : "当前模块暂无直接上下游关系"}
+          </p>
+          <div className="mp-board" ref={root}>
+            <div className="mp-track" style={{ height: layout.height, width: size }}>
+              <svg width={size} height={layout.height} aria-hidden="true">
+                {layout.peers.map(({ d, incoming }, i) => {
+                  const color = incoming ? "var(--changed-wire)" : "var(--caution)";
+                  return (
+                    <g key={i}>
+                      <marker id={uid + i} markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto">
+                        <path d="M0 0L6 3L0 6Z" fill={color} />
+                      </marker>
+                      <path
+                        fill="none"
+                        stroke={color}
+                        strokeWidth="1.7"
+                        markerEnd={"url(#" + uid + i + ")"}
+                        d={d}
+                      />
+                    </g>
+                  );
+                })}
+              </svg>
+              {layout.peers.map((p) => (
+                <div key={p.links[0].index}>
+                  {card(p.node, p, p.incoming ? "上游" : "下游")}
+                  <button
+                    className="mp-label"
+                    title={p.links.map((l) => l.label).join(" / ")}
+                    style={{ left: p.caption.x, top: p.caption.y, maxWidth: Math.min(p.w, 180) }}
+                    onClick={() =>
+                      p.links.length === 1
+                        ? onWire(p.links[0].index)
+                        : choose({ peer: p.node.id, incoming: p.incoming })
+                    }
+                  >
+                    {p.links.length > 1 ? p.links.length + " 条关系" : p.links[0].label.split(" · ").at(-1)}
+                  </button>
+                </div>
+              ))}
+              {card(current, layout.center, "当前模块")}
+            </div>
           </div>
-        </div>
-        {choices && (
-          <div className="mp-choices">
-            {choices.map((r) => (
-              <button
-                key={r.index}
-                onClick={() => {
-                  onWire(r.index);
-                  choose(undefined);
-                }}
-              >
-                {r.label} ↗
-              </button>
-            ))}
-            <button onClick={() => choose(undefined)}>收起</button>
-          </div>
-        )}
-        {!!current.items.length && (
-          <div className="mp-next">
-            <strong>接着审阅</strong>
-            <small>{unread.length} 处未读</small>
-            {unread.slice(0, 2).map((c) => (
-              <button key={c.key} onClick={() => open(c.key)}>
-                <b>{changeTitle(c)}</b>
-                <small>
-                  {changeKind[c.kind]} · L{changeLine(c)} ↗
-                </small>
-              </button>
-            ))}
-          </div>
-        )}
+          {choices && (
+            <div className="mp-choices">
+              {choices.map((r) => (
+                <button
+                  key={r.index}
+                  onClick={() => {
+                    onWire(r.index);
+                    choose(undefined);
+                  }}
+                >
+                  {r.label} ↗
+                </button>
+              ))}
+              <button onClick={() => choose(undefined)}>收起</button>
+            </div>
+          )}
+        </section>
       </div>
-      <div className="mp-side">
-        <div className="mp-top">
-          <code>MODULE　/　{String(data.modules.indexOf(current) + 1).padStart(2, "0")}</code>
-          {onDrill && <button onClick={onDrill}>原图下钻 ↗</button>}
-        </div>
-        <h2>{current.title}</h2>
-        <p>{current.summary}</p>
+      <div className="mp-side" ref={sidebar}>
         <div className="mp-tabs">
           {tabs.map(([name, label, n]) => (
             <button key={name} aria-pressed={name === tab} onClick={() => select(name)}>
-              {label} {n}
+              {label}
+              {name === "logic" ? "" : " " + n}
             </button>
           ))}
         </div>
-        <div className="mp-list" key={tab}>
-          {tab === "files"
-            ? current.files.map((file) => (
-                <button key={file} onClick={() => locateFile?.(file)}>
-                  {file} ↗
-                </button>
-              ))
-            : current[tab === "branches" ? "branches" : "items"].map((c) => (
-                <button key={c.key} onClick={() => open(c.key)}>
-                  <strong>
-                    {isUnread(review, c) ? "" : "✓ "}
-                    {changeTitle(c)}
-                  </strong>
-                  <small>
-                    {tab === "branches" ? "AI 推断" : changeKind[c.kind]} · {c.file} L{changeLine(c)} ↗
-                  </small>
-                </button>
-              ))}
-          {!tabs.find(([k]) => k === tab)?.[2] && <p>本模块暂无相关内容</p>}
-        </div>
+        {tab === "logic" ? (
+          <div className="mp-code" key={JSON.stringify([step?.id, step?.title, refs])}>
+            <strong>{step?.title ?? current.title}</strong>
+            {step && !step.evidence.length && <p>本步骤暂无直接依据，下方为模块引用。</p>}
+            {refs.length ? (
+              renderEvidence ? (
+                renderEvidence(refs)
+              ) : (
+                refs.map((ref, i) => (
+                  <button key={i} onClick={() => locateFile?.(ref.file, ref.line)}>
+                    {ref.file} · L{ref.line} ↗
+                  </button>
+                ))
+              )
+            ) : (
+              <>
+                <p>暂无行级源码依据。</p>
+                {current.files.map((file) => (
+                  <button key={file} onClick={() => locateFile?.(file, 1)}>
+                    {file} ↗
+                  </button>
+                ))}
+              </>
+            )}
+          </div>
+        ) : (
+          <div className="mp-list" key={tab}>
+            {tab === "files"
+              ? current.files.map((file) => (
+                  <button key={file} onClick={() => locateFile?.(file, 1)}>
+                    {file} ↗
+                  </button>
+                ))
+              : current[tab === "branches" ? "branches" : "items"].map((c) => (
+                  <button key={c.key} onClick={() => open(c.key)}>
+                    <strong>
+                      {isUnread(review, c) ? "" : "✓ "}
+                      {changeTitle(c)}
+                    </strong>
+                    <small>
+                      {tab === "branches" ? "AI 推断" : changeKind[c.kind]} · {c.file} L{changeLine(c)} ↗
+                    </small>
+                  </button>
+                ))}
+            {!tabs.find(([k]) => k === tab)?.[2] && <p>本模块暂无相关内容</p>}
+          </div>
+        )}
       </div>
     </div>
   );

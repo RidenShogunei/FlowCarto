@@ -479,6 +479,23 @@ export function MapReview({ data, review, start, onModule, locateFile }: MapRevi
             {selected ? (
               <>
                 <h3>{changeTitle(selected)}</h3>
+                <div className="mr-jumps">
+                  {owners.map((m) => (
+                    <button key={m.id} type="button" className="mr-chip" onClick={() => onModule(m.id)}>
+                      看业务逻辑 · {m.title} ↗
+                    </button>
+                  ))}
+                  {!owners.length && <small>待归属主模块</small>}
+                  <button
+                    type="button"
+                    className="mr-link mr-code"
+                    title={selected.file}
+                    onClick={() => locateFile?.(selected.file, selected.after?.line)}
+                  >
+                    查看源码 · {shortFile(selected.file)}
+                    {selected.after && ":" + selected.after.line} ↗
+                  </button>
+                </div>
                 <p className="mr-sum">{summaryOf(selected)}</p>
                 {(selected.oldText || selected.newText) && (
                   <pre className="mr-diff">
@@ -488,34 +505,10 @@ export function MapReview({ data, review, start, onModule, locateFile }: MapRevi
                   </pre>
                 )}
                 <div className="mr-sec">
-                  <label>快照位置</label>
-                  <button
-                    type="button"
-                    className="mr-link mr-code"
-                    onClick={() => locateFile?.(selected.file, changeLine(selected))}
-                  >
-                    {shortFile(selected.file)}:{changeLine(selected)} ↗
-                  </button>
-                </div>
-                <div className="mr-sec">
                   <label>类型</label>
                   <span className="mr-b" data-k="tag">
                     {changeKind[selected.kind]}
                   </span>
-                </div>
-                <div className="mr-sec">
-                  <label>归属模块</label>
-                  <div>
-                    {owners.length ? (
-                      owners.map((m) => (
-                        <button key={m.id} type="button" className="mr-chip" onClick={() => onModule(m.id)}>
-                          {m.title}
-                        </button>
-                      ))
-                    ) : (
-                      <span style={{ color: "var(--muted)" }}>待归属主模块</span>
-                    )}
-                  </div>
                 </div>
                 {links.length > 0 && (
                   <div className="mr-sec">

@@ -8,6 +8,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 const bundle = await build({
   stdin: {
     contents: `
+export {CanvasSidebar, canvasOutline} from "./src/view/canvasSidebar";
 export {MapOverview} from "./src/view/mapOverview";
 export {MapReview} from "./src/view/mapReview";
 export {MapPath} from "./src/view/mapPath";
@@ -29,7 +30,8 @@ new Function("module", "exports", "require", bundle.outputFiles[0].text)(
   instance.exports,
   createRequire(import.meta.url),
 );
-const { MapOverview, MapPath, MapReview, mapData, moduleProjection, emptyDesign } = instance.exports;
+const { CanvasSidebar, canvasOutline, MapOverview, MapPath, MapReview, mapData, moduleProjection, emptyDesign } =
+  instance.exports;
 const ref = { file: "entry.ts", line: 2, endLine: 2, revision: 5 };
 function fixture() {
   const node = (id, title, files) => ({ id, title, rule: "流程", evidence: [], capability: { key: id, files } });
@@ -66,7 +68,7 @@ function fixture() {
   const model = moduleProjection(layer, emptyDesign(), { items });
   const data = mapData(model, items);
   const review = { items, status: () => "new" };
-  return { data, review, current: data.modules[0] };
+  return { data, review, layer, model, current: data.modules[0] };
 }
 test("overview keeps module, branch and gap evidence distinct and preserves original edge indices", () => {
   const props = fixture(),
@@ -82,6 +84,7 @@ test("overview keeps module, branch and gap evidence distinct and preserves orig
   assert.deepEqual(data.unplaced, [data.items[2]]);
   const html = renderToStaticMarkup(createElement(MapOverview, props));
   assert.match(html, /2 个主模块/);
+  assert.match(html, /2 未读/);
   assert.match(html, /待定位改动/);
 });
 test("one-sided paths only show real peers and preserve the module entry", () => {
@@ -103,4 +106,59 @@ test("cross-module review retains chosen module and anchored item, supports gaps
   assert.match(render({ moduleId: "a", itemKey: "both" }), /<h3>交接检查<\/h3>/);
   p.review.status = () => "confirmed";
   assert.match(render({ unread: true }), /无符合筛选/);
+});
+
+test("business rules and source precede review, including when there are many changes", () => {
+  const { model, review } = fixture();
+  const step = { id: "accept", title: "确认库存", rule: "库存为零时拒绝下单", evidence: [ref] };
+  const data = mapData(model, review.items, (i) => (i === 0 ? { nodes: [step] } : undefined));
+  assert.deepEqual(data.modules[0].steps, [step]);
+  assert.deepEqual(data.modules[1].steps, []);
+  const render = (current) =>
+    renderToStaticMarkup(
+      createElement(MapPath, {
+        data,
+        current,
+        review,
+        renderEvidence: (refs) => createElement("pre", null, refs[0].file + ":" + refs[0].line),
+      }),
+    );
+  const html = render(data.modules[0]);
+  assert.match(html, /库存为零时拒绝下单/);
+  assert.match(html, /aria-pressed="true">源码依据/);
+  assert.match(html, /<pre>entry.ts:2<\/pre>/);
+  assert.doesNotMatch(html, /下单前校验|接着审阅/);
+  assert.match(render(data.modules[1]), /delivery.ts/);
+  assert.match(render({ ...data.modules[1], pending: "尚缺证据", evidence: [ref] }), /尚缺证据[\s\S]*entry.ts:2/);
+  const detail = renderToStaticMarkup(
+    createElement(MapReview, { data, review, start: { itemKey: "one", moduleId: "a" } }),
+  );
+  assert.match(detail, /看业务逻辑 · 下单/);
+  assert.match(detail, /查看源码 · entry.ts:2/);
+});
+
+test("the paired sidebar uses the same module definitions and exposes files before the first map", () => {
+  const { layer } = fixture();
+  const snapshot = {
+    project: "商店",
+    revision: 6,
+    files: [{ path: "entry.ts", symbols: [], secret: "not part of the outline" }],
+  };
+  const render = (outline) => renderToStaticMarkup(createElement(CanvasSidebar, { outline }));
+  const plain = canvasOutline(snapshot, undefined, emptyDesign());
+  assert.match(render(plain), /暂无架构模块/);
+  assert.match(render(plain), /entry.ts/);
+  assert.ok(!JSON.stringify(plain).includes("secret"));
+  const outline = canvasOutline(
+    snapshot,
+    { revision: 5, partial: true, layers: { project: layer } },
+    emptyDesign(),
+  );
+  assert.deepEqual(
+    outline.modules.map((m) => m.title),
+    ["下单", "发货"],
+  );
+  assert.match(render(outline), /源码 R6 · 业务图 R5 · 部分覆盖/);
+  assert.match(render(outline), /搜索模块、文件或函数/);
+  assert.match(render(outline), /下单/);
 });

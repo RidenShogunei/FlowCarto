@@ -52,7 +52,7 @@ function OverviewGraph({ data, review, onModule, selected, highlighted, onWire }
   const { modules, relations } = data;
   const cols = Math.min(modules.length || 1, width < 330 ? 1 : width < 620 ? 2 : 3);
   const gap = width < 620 ? 24 : 42,
-    h = width < 620 ? 114 : 126,
+    h = width < 620 ? 143 : 154,
     w = (width - gap * (cols - 1)) / cols;
   const positions = modules.map((m, i) => {
     const row = Math.floor(i / cols),
@@ -143,8 +143,7 @@ function OverviewGraph({ data, review, onModule, selected, highlighted, onWire }
           })}
       </svg>
       {positions.map(({ m, x, y }, i) => {
-        const count = m.items.length,
-          unread = m.items.filter((c) => isUnread(review, c)).length;
+        const unread = m.items.filter((c) => isUnread(review, c)).length;
         return (
           <button
             key={m.id}
@@ -168,16 +167,14 @@ function OverviewGraph({ data, review, onModule, selected, highlighted, onWire }
               >
                 {icons[i % icons.length]}
               </svg>
-              <code>M{String(i + 1).padStart(2, "0")}</code>
+              <code>{m.steps.length ? m.steps.length + " 个步骤" : m.files.length + " 个文件"}</code>
+              {m.items.length > 0 && (
+                <em title={m.items.length + " 处改动"}>{unread ? unread + " 未读" : "✓ 已读"}</em>
+              )}
             </span>
             <strong>{m.title}</strong>
             <span>
-              {count && unread < count
-                ? unread
-                  ? unread + " 处未读"
-                  : "✓ 已看 " + count + " 处"
-                : count + " 处改动"}
-              {!!m.branches.length && <em>AI +{m.branches.length}</em>}
+              <small>{m.summary}</small>
             </span>
           </button>
         );
@@ -199,19 +196,19 @@ export function MapOverview(props: Props) {
       <div className="mo-main">
         <div className="mo-title">
           <h2>业务架构</h2>
-          <span>{modules.length} 个主模块 · 点击模块展开上下游</span>
+          <span>{modules.length} 个主模块 · 点击模块查看业务逻辑与源码</span>
         </div>
-        <OverviewGraph {...props} selected={props.selected ?? sorted[0]?.id} />
+        <OverviewGraph {...props} />
         <div className="mo-key">
           <span>→ 单向关系　↔ 双向关系</span>
           <button onClick={onFull}>查看全部 {relations.length} 条主模块关系 ↗</button>
         </div>
         <div className="mo-links">
           <button disabled={!branches.length} onClick={() => onReview({ scope: "branches" })}>
-            <b>{branches.length}</b> AI 分支 <small>关联改动</small> ↗
+            审阅 AI 分支 <b>{branches.length}</b> ↗
           </button>
           <button disabled={!unplaced.length} onClick={() => onReview({ scope: "unplaced" })}>
-            <b>{unplaced.length}</b> 待定位改动 ↗
+            审阅待定位改动 <b>{unplaced.length}</b> ↗
           </button>
         </div>
       </div>
@@ -239,11 +236,7 @@ export function MapOverview(props: Props) {
           模块改动<small>含跨模块关联</small>
         </h3>
         {sorted.map((m) => (
-          <button
-            className="mo-stat"
-            key={m.id}
-            onClick={() => (m.items.length ? onReview({ moduleId: m.id }) : props.onModule(m.id))}
-          >
+          <button className="mo-stat" key={m.id} onClick={() => props.onModule(m.id)}>
             <span>
               {m.title}
               <b>{m.items.length}</b>

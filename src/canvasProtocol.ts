@@ -64,4 +64,4 @@ export type CanvasUpdate = {
   error?: string;
   serial: number;
 };
-export type FileText = { current?: string; original?: string };
+export type FileText = { current?: string; original?: string; matchingRevision?: number };

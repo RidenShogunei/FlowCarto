@@ -107,6 +107,17 @@
   color: var(--muted);
   font-weight: 400;
 }
+.mo-node span:last-child small {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  line-height: 1.5;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.mo-node svg {
+  flex: none;
+}
 .mo-node code {
   font-size: 11px;
 }
@@ -134,7 +145,7 @@
   border-color: transparent;
   box-shadow: 0 4px 12px #20198226;
 }
-.mo-home .mo-node[aria-current="true"] :is(span, strong, svg) {
+.mo-home .mo-node[aria-current="true"] :is(span, small, strong, svg) {
   color: white;
 }
 .mo-node[aria-current="true"] em {

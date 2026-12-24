@@ -37,7 +37,8 @@ export function RouteOverview({
       indices[0];
     if (primary == null) return <span className="br-empty">{hint}</span>;
     const n = nodes[primary],
-      mark = status(primary);
+      mark = status(primary),
+      change = mark && summary?.(n);
     const rest = indices.filter((i) => i !== primary).map((i) => nodes[i].title);
     return (
       <button
@@ -47,7 +48,7 @@ export function RouteOverview({
         data-review={nodeProgress?.(n)?.tone}
         data-review-dim={nodeProgress?.(n)?.dim || undefined}
         aria-pressed={!!selected && selected === (n.id ?? n.title)}
-        title={[n.title, n.rule, ...rest].join("\n")}
+        title={[n.title, n.rule, ...(change ? ["本轮改动 · " + change] : []), ...rest].join("\n")}
         onClick={() => inspect(primary)}
       >
         <strong>{n.title}</strong>
@@ -58,8 +59,11 @@ export function RouteOverview({
           </b>
         )}
         <small>
-          {(mark && summary?.(n)) ||
-            (rest.length ? "另有 " + rest[0] + (rest.length > 1 ? " 等 " + rest.length + " 项" : "") : n.rule)}
+          {n.rule ||
+            change ||
+            (rest.length
+              ? "另有 " + rest[0] + (rest.length > 1 ? " 等 " + rest.length + " 项" : "")
+              : "细节待核对")}
         </small>
       </button>
     );
