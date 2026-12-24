@@ -9,7 +9,8 @@ import type { BusinessChange } from "../businessChanges";
 import type { LogicAction, LogicAtlas, LogicLayer } from "../projectLogic";
 import type { SourceRef } from "../model";
 import { LogicPlot, wireKey, type Camera } from "./instrumentPlot";
-import { AnalysisProgress, ReviewDetails, reviewStages } from "./reviewTiming";
+import { AnalysisStatus, canvasBuildState } from "./analysisStatus";
+import { ReviewDetails } from "./reviewTiming";
 import { withAddition } from "./growthGraph";
 import { reviewTargets } from "./reviewTargets";
 
@@ -256,22 +257,28 @@ export function BusinessCanvas({
   const progress = reviewing?.progress;
   const shownProgress = allChanges ? changes?.progress : progress;
   const reading = reviewing?.status === "reading" || reviewing?.status === "waiting";
-  const building = !!busy || snapshot.indexing;
-  const label = snapshot.indexing
-    ? "核对本地索引"
-    : busy ||
-      (reading
-        ? progress?.phase
-          ? reviewStages[progress.phase]
-          : "正在解读改动"
-        : enabled
-          ? reviewing?.status === "failed"
-            ? "有改动未解读"
-            : "智能更新已开启"
-          : "智能更新已暂停");
+  const build = canvasBuildState(view, snapshot);
+  const strip = (
+    <AnalysisStatus
+      state={build}
+      verified={view.verified}
+      tasks={view.tasks}
+      label={snapshot.indexing && !busy && !view.tasks ? "本地索引" : "建图任务"}
+      changes={full}
+    >
+      {view.total !== undefined && (
+        <span>
+          已读 {view.files}/{view.total} 个文件
+        </span>
+      )}
+      <span>建图请求 {view.rounds} 次</span>
+      {!!view.retries && <span>已重试 {view.retries} 次</span>}
+      {view.evidenceReport?.pending && <span>正在核对调用与条件</span>}
+    </AnalysisStatus>
+  );
   const alert =
     problem ||
-    view.error ||
+    (view.error !== build.reason && view.error) ||
     view.cacheError ||
     (reviewing?.status === "failed" ? "改动解读未完成，仍可查看源码差异" : undefined);
   const enable = (
@@ -287,28 +294,12 @@ export function BusinessCanvas({
   );
   const status = (
     <div className="fc-business-status">
-      <span className={enabled ? "fc-on" : ""}>{label}</span>
-      {building ? (
-        <AnalysisProgress
-          label={snapshot.indexing ? "读取文件" : "业务建图"}
-          done={view.verified}
-          total={snapshot.indexing || view.verified === view.tasks ? undefined : view.tasks}
-        />
-      ) : progress && progress.total > 0 && (reading || reviewing?.status === "failed") ? (
-        <AnalysisProgress
-          label={full?.round && allChanges ? "本轮解读" : "改动解读"}
-          done={progress.done}
-          total={progress.total}
-        />
-      ) : (
-        !!shownProgress?.total && (
-          <span>
-            {allChanges && full?.round ? "累计 " : ""}AI 已解读 {shownProgress.done}/{shownProgress.total}
-          </span>
-        )
+      <span className={enabled ? "fc-on" : ""}>{enabled ? "智能更新已开启" : "智能更新已暂停"}</span>
+      {!reading && reviewing?.status !== "failed" && !!shownProgress?.total && (
+        <span>
+          {allChanges && full?.round ? "累计 " : ""}AI 已解读 {shownProgress.done}/{shownProgress.total}
+        </span>
       )}
-      {reading && !!progress?.queued && <span>排队 {progress.queued} 处</span>}
-      {!!progress?.failed.length && <span>{progress.failed.length} 处失败</span>}
       {enabled && reviewing?.status === "failed" && (
         <button onClick={() => void action("retry")}>重试未完成项</button>
       )}
@@ -339,7 +330,6 @@ export function BusinessCanvas({
               本地解析 {snapshot.index.parsed.length} · 复用 {snapshot.index.reused}
             </span>
           )}
-          {!!view.retries && <span>重试 {view.retries} 次</span>}
 
           {progress && !!reviewing?.items.length && (
             <span>
@@ -349,17 +339,6 @@ export function BusinessCanvas({
           )}
           {progress?.lastBatch && <ReviewDetails time={progress.lastBatch} />}
           {view.localBase !== undefined && <span>本地规则已更新 · 沿用 R{view.localBase} 结构</span>}
-          {view.total !== undefined && (
-            <span>
-              已读 {view.files}/{view.total} 个文件 · 建图请求 {view.rounds} 次
-            </span>
-          )}
-          {view.tasks > 0 && (
-            <span>
-              建图任务 {view.verified}/{view.tasks}
-              {!!view.gaps?.length && " · 仍有待核对项"}
-            </span>
-          )}
           {enabled && (
             <>
               {" "}
@@ -419,6 +398,7 @@ export function BusinessCanvas({
   if (!atlas || !layer)
     return (
       <>
+        {strip}
         {(enabled || view.tasks > 0) && status}
         {notice}
         <EvidencePanel supplement={supplement} report={view.evidenceReport} locate={jump} />
@@ -436,7 +416,7 @@ export function BusinessCanvas({
         )}
         <section className="fc-intro">
           <small>FLOWCARTO　/　{snapshot.project}</small>
-          <h2>{enabled ? "正在识别模块与协作关系" : "从项目架构下钻业务逻辑"}</h2>
+          <h2>{busy ? "正在识别模块与协作关系" : "从项目架构下钻业务逻辑"}</h2>
           {enabled ? (
             <>
               <p>总图生成后即可下钻。核心分支逐步显示，可按需继续深入。</p>
@@ -502,6 +482,7 @@ export function BusinessCanvas({
     path !== "project" ? layer.title : first && (first.explanation?.what ?? first.fact?.summary ?? first.headline);
   return (
     <>
+      {strip}
       <div className="fc-location">
         <nav>
           {steps.map((step, i) => (

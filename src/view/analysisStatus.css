@@ -1,0 +1,55 @@
+.analysis-status {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  align-items: center;
+  background: var(--paper);
+  padding: 7px 4px;
+  border-block: 1px solid var(--rule);
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.analysis-status strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--ink);
+  font-weight: 600;
+}
+.analysis-status strong::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+.analysis-status[data-tone="active"] strong::before {
+  background: var(--accent);
+}
+.analysis-status[data-tone="attention"] strong::before {
+  background: var(--caution, #cb8421);
+}
+.analysis-status[data-tone="done"] strong::before {
+  background: var(--added, #269567);
+}
+.analysis-status .analysis-reason {
+  flex: 1 1 190px;
+  min-width: 0;
+  max-height: 6em;
+  overflow: auto;
+  color: var(--ink);
+}
+.analysis-status .analysis-review {
+  color: var(--accent);
+}
+.analysis-status .lc-progress {
+  max-width: 100%;
+  flex-wrap: wrap;
+}

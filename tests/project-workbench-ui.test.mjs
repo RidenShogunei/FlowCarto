@@ -8,7 +8,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 const bundle = await build({
   stdin: {
     contents:
-      'export { GrowthBar,GrowthPanel } from "./src/view/growthPanel"; export { WorkspacePanel } from "./src/view/workspace"; export { fromReport } from "./src/projectLogic"; export { liveLogicLayout,projectLayout,logicLayout } from "./src/view/logicLayout"; export {changeFlags,layerChanges,LayerNotice,ChangeList,ChangeDetail} from "./src/view/liveChanges";',
+      'export { BusinessCanvas } from "./src/view/canvasBusinessView"; export { GrowthBar,GrowthPanel } from "./src/view/growthPanel"; export { WorkspacePanel } from "./src/view/workspace"; export { fromReport } from "./src/projectLogic"; export { liveLogicLayout,projectLayout,logicLayout } from "./src/view/logicLayout"; export {changeFlags,layerChanges,LayerNotice,ChangeList,ChangeDetail} from "./src/view/liveChanges";',
     resolveDir: process.cwd(),
   },
   bundle: true,
@@ -720,4 +720,81 @@ test("parallel entry points and outcomes align and skipped levels route around c
         assert(Math.abs(wire.y - n.y) > n.h / 2 + 8 || Math.abs(wire.x - n.x) > (n.w + wire.w) / 2);
     }
   }
+});
+
+test("the canvas keeps task progress and the stop cause outside collapsed details", () => {
+  const render = (extra = {}, snapshot = {}) =>
+    renderToStaticMarkup(
+      createElement(instance.exports.BusinessCanvas, {
+        active: true,
+        api: noop,
+        jump: noop,
+        snapshot: { revision: 4, files: [], project: "Orders", ...snapshot },
+        view: { rounds: 0, verified: 3, tasks: 12, enabled: true, files: 74, total: 74, ...extra },
+      }),
+    ).split("<details")[0];
+  const saved = render({ restored: true, deferred: 8, gaps: ["入口覆盖 · 还有 1 个入口未分配"] });
+  for (const text of [
+    "分析进度与停止原因",
+    "建图已停止",
+    "3/12",
+    "已恢复本地图",
+    "8 个分支待手动展开",
+    "1 个入口未分配",
+    "已读 74/74 个文件",
+    "建图请求 0 次",
+  ])
+    assert.ok(saved.includes(text), text);
+  assert.doesNotMatch(saved, /建图完成|生成中/);
+  assert.match(render({ verified: 12, deferred: 2 }), /建图已停止.*12\/12.*2 个分支/);
+  assert.match(render({ busy: "正在核对订单", rounds: 2 }), /建图中.*3\/12.*正在核对订单.*建图请求 2 次/);
+  assert.match(render({ enabled: false, paused: true, verified: 0, tasks: 0 }), /已手动暂停 AI/);
+  assert.match(render({ enabled: false, previousModel: true }), /模型配置已变更/);
+  assert.match(render({ error: "连接超时", retryBuild: true }), /建图中断.*3\/12.*连接超时/);
+  assert.match(render({ atlas: { revision: 4, layers: {} }, verified: 12 }), /建图完成.*12\/12/);
+  assert.match(render({ atlas: { revision: 3, layers: {} }, verified: 12 }), /沿用已有图/);
+  assert.match(render({}, { indexing: true }), /索引中/);
+  assert.match(
+    render({
+      deferred: 1,
+      changes: {
+        items: [],
+        revision: 4,
+        status: "reading",
+        progress: { done: 2, total: 7, active: [], failed: [], phase: "wait" },
+      },
+    }),
+    /建图已停止.*等待首条回复.*2\/7/,
+  );
+});
+
+test("the editor keeps counts and specific pause, cancellation and failure reasons", () => {
+  const report = {
+    business: { tasks: {} },
+    coverage: {
+      analysis: { paths: 5, verifiedPaths: 2, gaps: [], remainingTasks: 3 },
+      scopeFiles: 9,
+      scopeRead: 9,
+    },
+  };
+  const render = (extra) =>
+    workspace(fixture(), false, {
+      model: "configured",
+      available: true,
+      running: null,
+      revision: 2,
+      draft: { report, status: "partial", revision: 2, ...extra },
+    });
+  for (const [pauseReason, reason] of [
+    ["service-stalled", "模型等待超时"],
+    ["round-budget", "本轮模型请求上限"],
+    ["service-interrupted", "服务多次未返回有效内容"],
+    ["no-progress", "暂未找到更多能核对的路径"],
+  ]) {
+    const html = render({ pauseReason });
+    assert.match(html, /分析进度与停止原因.*已暂停.*2\/5/);
+    assert.ok(html.includes(reason), reason);
+  }
+  assert.match(render({ status: "cancelled" }), /已取消.*2\/5.*本轮分析已取消/);
+  assert.match(render({ status: "failed" }), /分析失败.*2\/5.*未能完成/);
 });

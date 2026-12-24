@@ -6,7 +6,7 @@ FlowCarto 有两个独立安装包。VSIX 提供编辑器里的实时工作台�
 
 画布与 VS Code 共用「关键决策」。选择候选或判断可直接定位源码。只有手动点「AI 补充分析」才会为该项单独请求模型。
 
-4.4.0 预览版使用 `dist/flowcarto-codex-4.4.0.zip`。更新后重新启动本地画布进程以载入新版本。可选的 [Python 后台环境](analysis-engine.md) 与编辑器共用。「实现路径」即使在暂停智能更新时也能查看。
+4.4.1 预览版使用 `dist/flowcarto-codex-4.4.1.zip`。更新后重新启动本地画布进程以载入新版本。可选的 [Python 后台环境](analysis-engine.md) 与编辑器共用。「实现路径」即使在暂停智能更新时也能查看。
 
 已发布的内测包可从这里获取。[下载 FlowCarto 3.0.1 内测版 Codex 安装包](https://github.com/RidenShogunei/FlowCarto/releases/download/v3.0.1-beta.1/flowcarto-codex-3.0.1.zip)。请解压 `flowcarto-codex-3.0.1.zip`，保留隐藏目录 `.agents`。GitHub 自动生成的 Source code 压缩包仅包含源码。
 
@@ -23,6 +23,8 @@ codex plugin list --marketplace flowcarto-local --json
 从仓库构建时，先在仓库根目录运行 `npm ci` 和 `npm run package:codex`，再进入 `dist/codex` 执行上面的安装步骤。请保留本地插件目录，更新和重新安装时需要它。桌面客户端可在插件目录的 FlowCarto 来源中检查插件。安装后新开本地对话。
 
 ## 打开实时画布
+
+业务图顶部保留建图任务进度和停止原因。恢复已有图时，先看顶部的待展开分支和待核对项。智能更新开关表示是否跟踪后续改动，建图和改动解读分别显示运行状态。
 
 > 用 FlowCarto 在 Codex 里打开当前项目的实时画布。
 

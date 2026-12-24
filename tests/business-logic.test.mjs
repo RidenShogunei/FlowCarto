@@ -1016,10 +1016,13 @@ test("Codex canvas cancellation keeps verified steps and never submits a stale c
   await until(() => requests.length === 2);
   assert.equal(canvas.view.atlas.partial, true);
   canvas.pause();
+  assert.equal(canvas.view.paused, true);
+  assert.equal(canvas.view.busy, undefined);
   finish(rules);
   await wait(60);
   assert.equal(canvas.view.atlas.layers["project/1"], undefined);
   canvas.enable();
+  assert.equal(canvas.view.paused, false);
   await until(() => !canvas.view.busy && canvas.view.atlas.layers["project/1"]);
   assert.equal(requests.length, 3);
   assert.equal(canvas.view.atlas.partial, false);

@@ -1,3 +1,4 @@
+import { AnalysisStatus, editorBuildState } from "./analysisStatus";
 import { EvidencePanel } from "./evidencePanel";
 import { useReview } from "./useReview";
 import { useDesign } from "./designBridge";
@@ -12,7 +13,6 @@ import { RulePanel } from "./architectureReading";
 import { HistoryPanel } from "./architectureHistory";
 import { Source, type Send } from "./sourceControl";
 import { ScopePicker, readProgress, useScopePreview } from "./scopePicker";
-import { stage } from "./requestProgress";
 import "./projectLogic.css";
 
 import { LogicPlot, transition, nameKey, wireKey, type Camera, type Housing } from "./instrumentPlot";
@@ -567,26 +567,8 @@ export function ProjectLogic({ data, model, live, send, configure }: Props) {
   }, [picked, wire, inspect, !!node, !!edge, displayedChange?.key]);
   const progress = draft?.report.coverage?.analysis;
   const checkingRoot = busy && !!automatic?.previousTasks && !!draft?.report.business && !progress?.verifiedPaths;
-  const phase = busy
-    ? checkingRoot
-      ? "核对总览"
-      : "生成中"
-    : draft?.status === "partial"
-      ? "已暂停"
-      : draft?.status === "failed"
-        ? "失败"
-        : draft?.status === "cancelled"
-          ? "已取消"
-          : localOnly
-            ? "本地索引已更新"
-            : atlas?.business && atlas.partial
-              ? "已保留业务图草稿"
-              : atlas?.project && !atlas.projectPending
-                ? "模型分析已结束"
-                : atlas
-                  ? "架构待补全"
-                  : undefined;
-  const coverage = draft?.report.coverage ?? model?.report?.coverage ?? model?.coverage;
+  const report = draft?.report ?? model?.report;
+  const coverage = report?.coverage ?? model?.coverage;
   const reading = readProgress(coverage);
   const activity =
     model?.activity && (busy || model.activity.revision === data.revision) ? model.activity.progress : undefined;
@@ -635,23 +617,18 @@ export function ProjectLogic({ data, model, live, send, configure }: Props) {
     taskProgress && resumable
       ? "已保留 " + taskProgress.verifiedPaths + " 项，继续分析只补未完成的 " + remaining + " 项。"
       : "";
-  const status = limited
-    ? "已保留可核对的业务，剩余位置缺少进一步拆分的依据。"
-    : draft?.pauseReason === "reloaded"
-      ? "已恢复上次草稿。" + retained
-      : draft?.pauseReason === "no-progress" && retained
-        ? retained
-        : draft?.pauseReason === "project-incomplete"
-          ? "已保留流程证据。继续分析可补齐项目架构。"
-          : draft?.pauseReason === "no-progress"
-            ? "暂未找到更多能核对的路径，已保留当前结果。"
-            : draft?.pauseReason === "round-budget"
-              ? "已达到本轮模型请求上限，已保留当前结果。"
-              : draft?.pauseReason === "service-interrupted"
-                ? "服务多次未返回有效内容，已保留证据。可继续分析或切换模型。"
-                : draft?.pauseReason === "service-stalled"
-                  ? "模型等待超时，已保留当前结果，可继续分析。"
-                  : undefined;
+  const analysis = coverage?.analysis;
+  const state = editorBuildState({
+    model,
+    atlas,
+    localOnly,
+    fresh,
+    limited,
+    retained,
+    checkingRoot,
+    activity,
+    coverage,
+  });
 
   return (
     <section
@@ -660,7 +637,35 @@ export function ProjectLogic({ data, model, live, send, configure }: Props) {
       aria-label="项目逻辑图"
       data-architecture-revision={data.revision}
     >
-      <div className="pl-console" data-settled={!!phase && !busy && !draft && !model?.diagnostics?.retryCount}>
+      <AnalysisStatus
+        state={state}
+        verified={checkingRoot ? undefined : analysis?.verifiedPaths}
+        tasks={checkingRoot ? undefined : analysis?.paths}
+        label={
+          checkingRoot
+            ? "正在核对总览"
+            : analysis && !(report?.business || atlas?.business)
+              ? "已核对路径"
+              : "建图任务"
+        }
+        changes={full}
+      >
+        {reading.total !== undefined && (
+          <span>
+            已读 {reading.read}/{reading.total} 个文件
+          </span>
+        )}
+        {model?.diagnostics?.rounds !== undefined && <span>建图请求 {model.diagnostics.rounds} 次</span>}
+        {!!model?.diagnostics?.retryCount && <span>已重试 {model.diagnostics.retryCount} 次</span>}
+        {busy && !!progress?.blocked && <span>{progress.blocked} 项缺少依据</span>}
+        {model?.evidenceReport?.pending && <span>正在核对调用与条件</span>}
+        {busy && (
+          <button type="button" className="text-button" onClick={() => send({ type: "modelCancel" })}>
+            取消
+          </button>
+        )}
+      </AnalysisStatus>
+      <div className="pl-console">
         <div className="pl-bar">
           <div className="pl-meta">
             <Icon name="chip" size={17} />
@@ -783,7 +788,6 @@ export function ProjectLogic({ data, model, live, send, configure }: Props) {
                       : "本轮已复用 " + (model?.diagnostics?.reusedTasks ?? 0) + " 项"}
                   </span>
                 )}
-                {!!model?.diagnostics?.rounds && <span>第 {model.diagnostics.rounds} 次请求</span>}
               </>
             ) : full?.impact && full.files ? (
               <span>
@@ -806,64 +810,6 @@ export function ProjectLogic({ data, model, live, send, configure }: Props) {
             </button>
           </div>
         )}
-        {tracking && !busy && !currentDraft
-          ? null
-          : phase && (
-              <div
-                className="pl-status"
-                data-busy={busy}
-                title={
-                  coverage?.analysis && !checkingRoot
-                    ? "已核对 " +
-                      coverage.analysis.verifiedPaths +
-                      "/" +
-                      coverage.analysis.paths +
-                      (atlas?.business ? " 项业务任务" : " 条路径")
-                    : undefined
-                }
-              >
-                <strong data-status={draft?.status}>{phase}</strong>
-                <span className="pl-status-message" title={status ?? (activity ? stage(activity) : undefined)}>
-                  {status ?? (activity ? stage(activity) : "")}
-                </span>
-                {!!model?.diagnostics?.retryCount && <small>已重试 {model.diagnostics.retryCount} 次</small>}
-                {coverage?.analysis && !checkingRoot && (
-                  <small className="pl-verified">
-                    已核对 {coverage.analysis.verifiedPaths}/{coverage.analysis.paths}{" "}
-                    {draft?.report.business || atlas?.business ? "项业务任务" : "条路径"}
-                    {busy && !!progress?.blocked && " · " + progress.blocked + " 项缺少依据"}
-                  </small>
-                )}
-                {(draft?.report.business || model?.report?.business) && coverage?.analysis ? (
-                  <span className="pl-meter" title={coverage.analysis.next ?? "按已发现的业务职责统计"}>
-                    <progress
-                      aria-label={checkingRoot ? "正在核对总览" : "已核对的业务任务"}
-                      max={coverage.analysis.paths || 1}
-                      value={checkingRoot ? undefined : coverage.analysis.verifiedPaths}
-                    />
-                    <span>
-                      {busy && !coverage.prepared && !coverage.read
-                        ? "正在选取源码"
-                        : "模型取材 " + (coverage.prepared ?? coverage.read) + " 个文件"}
-                    </span>
-                  </span>
-                ) : (
-                  reading.total !== undefined && (
-                    <span className="pl-meter" title={reading.text}>
-                      <progress aria-label="本次文件读取进度" max={reading.total || 1} value={reading.read} />
-                      <span>
-                        已读 {reading.read}/{reading.total}
-                      </span>
-                    </span>
-                  )
-                )}
-                {busy && (
-                  <button type="button" className="text-button" onClick={() => send({ type: "modelCancel" })}>
-                    取消
-                  </button>
-                )}
-              </div>
-            )}
       </div>
       {model?.error && (
         <p role="alert" className="notice">

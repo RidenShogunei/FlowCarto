@@ -308,6 +308,7 @@ export class CanvasBusiness {
   pause(explicit = true) {
     this.evidenceQueue?.cancelReview();
     if (explicit) this.automatic = false;
+    this.state.paused = explicit;
     this.stopBuild();
     this.profile = undefined;
     this.watch.cancel();
@@ -335,6 +336,7 @@ export class CanvasBusiness {
       setCliWorkspaceTrust(() => !!this.profile);
       this.state.enabled = true;
       this.state.previousModel = false;
+      this.state.paused = false;
       if (this.state.retryBuild) expand ??= "review";
       this.state.retryBuild = false;
       this.state.error = undefined;
@@ -544,6 +546,7 @@ export class CanvasBusiness {
         return;
       }
       previous = this.state.verified;
+      this.state.restored = false;
       // A saved report and its evidence always refer to exactly the same revision.
       if (this.latest === rev || this.initial?.revision === rev || !this.initial) {
         this.checkpoint = { revision: rev, report };
