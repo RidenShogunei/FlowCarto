@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { endpoint } from "./projectRuntime";
+import { isTheme, type Theme } from "./workbenchThemes";
 
 const run = promisify(execFile);
 const script = (context: vscode.ExtensionContext) => join(context.extensionPath, "dist", "canvas", "canvas.cjs");
@@ -12,7 +13,14 @@ export function sharedAvailable(context: vscode.ExtensionContext) {
   return vscode.workspace.isTrusted && !!context.extensionPath && existsSync(script(context));
 }
 
-type Request = { id: number; type: string; path?: string; method?: "GET" | "POST"; body?: string };
+type CanvasAction = { type: "openCanvas" } | { type: "workbenchTheme"; theme: unknown };
+type Request = {
+  id: number;
+  type: "canvasRequest" | "canvasAbort";
+  path?: string;
+  method?: "GET" | "POST";
+  body?: string;
+};
 const routes =
   /^\/(?:updates\?since=-?\d+|(?:file|evidence)\?[^#\r\n]+|settings|design|reviews|stop|business\/(?:retry|clear|review|next|all|enable|pause|source\/(?:full|filtered)|round\/\d+|decision\/\d+\/[a-f0-9]+))$/;
 
@@ -36,7 +44,7 @@ export class CanvasBridge {
     private webview: vscode.Webview,
     private url: URL,
     private allowed: () => boolean,
-    private tools: () => void,
+    private action?: (message: CanvasAction) => Promise<void>,
   ) {
     this.listener = webview.onDidReceiveMessage((m: Request) => this.receive(m));
   }
@@ -46,12 +54,13 @@ export class CanvasBridge {
     for (const op of this.active.values()) op.abort();
     this.active.clear();
   }
-  async receive(m: Request) {
+  async receive(m: Request | CanvasAction) {
     if (this.disposed || !m) return;
-    if (m.type === "editorTools") {
-      if (this.allowed()) this.tools();
+    if (m.type === "openCanvas" || (m.type === "workbenchTheme" && "theme" in m)) {
+      if (this.allowed()) await this.action?.(m);
       return;
     }
+    if (!("id" in m)) return;
     const { id, path, method, body } = m;
     if (!Number.isSafeInteger(id)) return;
     if (m.type === "canvasAbort") {
@@ -102,27 +111,41 @@ export class CanvasBridge {
   }
 }
 
-export function renderShared(context: vscode.ExtensionContext, webview: vscode.Webview, settings = false) {
+type CanvasOptions = {
+  surface: "sidebar" | "editor";
+  settings?: boolean;
+  current: () => boolean;
+};
+const themeKey = "flowcarto.canvasTheme";
+
+function renderShared(
+  context: vscode.ExtensionContext,
+  webview: vscode.Webview,
+  { surface, settings = false }: CanvasOptions,
+  theme: Theme,
+) {
   const assets = vscode.Uri.joinPath(context.extensionUri, "dist", "canvas");
   const media = vscode.Uri.joinPath(context.extensionUri, "media");
   const link = (dir: vscode.Uri, file: string) => webview.asWebviewUri(vscode.Uri.joinPath(dir, file)).toString();
   const nonce = randomUUID();
   webview.options = { enableScripts: true, localResourceRoots: [assets, media] };
-  webview.html = `<!doctype html><html lang="zh-CN" data-workbench-theme="paper"><head><meta charset="utf-8">
+  webview.html = `<!doctype html><html lang="zh-CN" data-workbench-theme="${theme}"><head><meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1">
     <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${webview.cspSource} 'unsafe-inline'; img-src ${webview.cspSource} data:; script-src 'nonce-${nonce}'">
     <link rel="stylesheet" href="${link(assets, "viewer.css")}"></head>
-    <body data-shared="true" data-icon="${link(media, "flowcarto.png")}" data-settings="${settings}"><div id="root">正在连接项目画布…</div>
+    <body data-shared="true" data-surface="${surface}" data-icon="${link(media, "flowcarto.png")}" data-settings="${settings}"><div id="root">正在连接项目画布…</div>
     <script nonce="${nonce}" src="${link(assets, "viewer.js")}"></script></body></html>`;
 }
 
 export class SharedCanvases {
   private panels = new Map<string, vscode.WebviewPanel>();
   private pending = new Map<string, Promise<URL>>();
-  constructor(
-    private context: vscode.ExtensionContext,
-    private tools: (folder: vscode.WorkspaceFolder) => void,
-  ) {}
+  private views = new Set<vscode.Webview>();
+  private theme: Theme;
+  constructor(private context: vscode.ExtensionContext) {
+    const theme = context.globalState?.get(themeKey);
+    this.theme = isTheme(theme) ? theme : "paper";
+  }
   private connect(folder: vscode.WorkspaceFolder) {
     const key = folder.uri.toString();
     let promise = this.pending.get(key);
@@ -138,7 +161,8 @@ export class SharedCanvases {
       !!vscode.workspace.workspaceFolders?.some((f) => f.uri.toString() === folder.uri.toString())
     );
   }
-  async attach(folder: vscode.WorkspaceFolder, webview: vscode.Webview, settings = false, current = () => true) {
+  async attach(folder: vscode.WorkspaceFolder, webview: vscode.Webview, options: CanvasOptions) {
+    const { current, surface } = options;
     if (!this.allowed(folder)) return;
     const url = await this.connect(folder);
     if (!this.allowed(folder) || !current()) return;
@@ -146,10 +170,28 @@ export class SharedCanvases {
       webview,
       url,
       () => this.allowed(folder) && current(),
-      () => this.tools(folder),
+      async (message) => {
+        try {
+          if (message.type === "openCanvas" && surface === "sidebar") await this.open(folder);
+          if (message.type === "workbenchTheme" && isTheme(message.theme)) {
+            this.theme = message.theme;
+            for (const view of this.views)
+              if (view !== webview) void view.postMessage({ type: "workbenchTheme", theme: this.theme });
+            await this.context.globalState.update(themeKey, this.theme);
+          }
+        } catch (error) {
+          void vscode.window.showErrorMessage(error instanceof Error ? error.message : String(error));
+        }
+      },
     );
-    renderShared(this.context, webview, settings);
-    return bridge;
+    this.views.add(webview);
+    renderShared(this.context, webview, options, this.theme);
+    return {
+      dispose: () => {
+        bridge.dispose();
+        this.views.delete(webview);
+      },
+    };
   }
   async open(folder: vscode.WorkspaceFolder, settings = false) {
     const key = folder.uri.toString();
@@ -161,18 +203,22 @@ export class SharedCanvases {
     }
     const panel = vscode.window.createWebviewPanel(
       "flowcarto.shared",
-      "FlowCarto · " + folder.name,
-      vscode.window.activeTextEditor ? vscode.ViewColumn.Beside : vscode.ViewColumn.One,
+      "FlowCarto · 项目画布 · " + folder.name,
+      vscode.ViewColumn.Active,
       { retainContextWhenHidden: true },
     );
     this.panels.set(key, panel);
-    let bridge: CanvasBridge | undefined;
+    let bridge: vscode.Disposable | undefined;
     panel.onDidDispose(() => {
       bridge?.dispose();
       this.panels.delete(key);
     });
     try {
-      bridge = await this.attach(folder, panel.webview, settings, () => this.panels.get(key) === panel);
+      bridge = await this.attach(folder, panel.webview, {
+        surface: "editor",
+        settings,
+        current: () => this.panels.get(key) === panel,
+      });
     } catch (e) {
       panel.dispose();
       throw e;

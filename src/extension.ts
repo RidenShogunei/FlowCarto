@@ -162,7 +162,7 @@ class Workbench implements vscode.Disposable {
     }
     const panel = vscode.window.createWebviewPanel(
       "logicWorkbench",
-      "FlowCarto",
+      "FlowCarto · 编辑器工具",
       vscode.window.activeTextEditor ? vscode.ViewColumn.Beside : vscode.ViewColumn.One,
       { retainContextWhenHidden: true },
     );
@@ -899,7 +899,7 @@ export async function activate(context: vscode.ExtensionContext) {
     else void sidebar.webview.postMessage({ type: "selectWorkspace", hasFolders: folders.length > 0 });
   }
 
-  const shared = new SharedCanvases(context, (folder) => void safely(() => connectProject(folder).open())());
+  const shared = new SharedCanvases(context);
   context.subscriptions.push(shared);
   let sharedSide: vscode.Disposable | undefined;
   let sharedView: vscode.WebviewView | undefined;
@@ -918,12 +918,10 @@ export async function activate(context: vscode.ExtensionContext) {
     }
     view.webview.html = "<p>正在连接项目画布…</p>";
     try {
-      const connection = await shared.attach(
-        folder,
-        view.webview,
-        false,
-        () => sharedView === view && generation === sideGeneration,
-      );
+      const connection = await shared.attach(folder, view.webview, {
+        surface: "sidebar",
+        current: () => sharedView === view && generation === sideGeneration,
+      });
       if (generation === sideGeneration) sharedSide = connection;
       else connection?.dispose();
     } catch {

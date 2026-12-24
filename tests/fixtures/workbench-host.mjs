@@ -87,7 +87,7 @@ function panel(viewColumn) {
   };
 }
 
-export async function workbenchHost({files,inventory,profile,root="/workspace/demo"}) {
+export async function workbenchHost({files,inventory,profile,root="/workspace/demo",extensionPath="/extension",globalState=new Map()}) {
   const secretChanged = new Emitter();
   const stored = new Map(profile ? [["logicWorkbench.modelProfile.v1",JSON.stringify(profile)]] : []);
   const commands = new Map();
@@ -111,8 +111,8 @@ export async function workbenchHost({files,inventory,profile,root="/workspace/de
     window:{
       createOutputChannel:()=>({appendLine(){},dispose(){}}),
       activeTextEditor:undefined,
-      createWebviewPanel(_type,_title,column) {
-        const created = panel(column);
+      createWebviewPanel(viewType,title,column) {
+        const created = Object.assign(panel(column), {viewType,title});
         panels.push(created);
         return created;
       },
@@ -142,7 +142,8 @@ export async function workbenchHost({files,inventory,profile,root="/workspace/de
   const code = Buffer.from(output.contents).toString("utf8")+"\n//"+(++loaded);
   const extension = await import("data:text/javascript;base64,"+Buffer.from(code).toString("base64"));
   const context = {
-    subscriptions:[], secrets:host.secrets, extensionUri:Uri.file("/extension"), extensionPath:"/extension",
+    subscriptions:[], secrets:host.secrets, extensionUri:Uri.file(extensionPath), extensionPath,
+    globalState:{get:key=>globalState.get(key),update:async (key,value)=>{globalState.set(key,value);}},
   };
   await extension.activate(context);
 

@@ -19,7 +19,7 @@ if (token) {
   sessionStorage.setItem("canvas", token);
   history.replaceState(null, "", location.pathname);
 }
-applyTheme(localStorage.getItem("theme") ?? "paper");
+applyTheme(editor ? document.documentElement.dataset.workbenchTheme : localStorage.getItem("theme"));
 const api = (url: string, method = "GET") =>
   canvasFetch(url, { method, headers: { Authorization: "Bearer " + token }, cache: "no-store" });
 type Focus = { file: string; line?: number; symbol?: string };
@@ -168,6 +168,7 @@ function App() {
     if (!editor) return;
     const receive = (event: MessageEvent) => {
       if (event.data?.type === "canvasSettings") configure(true);
+      if (event.data?.type === "workbenchTheme") applyTheme(event.data.theme);
     };
     window.addEventListener("message", receive);
     return () => window.removeEventListener("message", receive);
@@ -290,14 +291,16 @@ function App() {
         <button className="fc-stop fc-model" title={state.modelLabel} onClick={() => configure(true)}>
           模型设置 <span>{state.modelLabel}</span>
         </button>
-        {editor && (
-          <button className="fc-stop" onClick={() => editor?.postMessage({ type: "editorTools" })}>
-            编辑器工具
+        {editor && document.body.dataset.surface === "sidebar" && (
+          <button className="fc-stop" onClick={() => editor?.postMessage({ type: "openCanvas" })}>
+            在主区打开
           </button>
         )}
         <ThemePicker
           send={(m) => {
-            if (m.type === "workbenchTheme") localStorage.setItem("theme", m.theme);
+            if (m.type !== "workbenchTheme") return;
+            if (editor) editor.postMessage(m);
+            else localStorage.setItem("theme", m.theme);
           }}
         />
         {!confirmStop ? (

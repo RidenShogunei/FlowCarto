@@ -3,10 +3,11 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { once } from "node:events";
 import { createRequire } from "node:module";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import test from "node:test";
+import { workbenchHost } from "./fixtures/workbench-host.mjs";
 
 const bundle = await build({
   stdin: {
@@ -104,4 +105,37 @@ test("the trusted editor relay streams the same project state without giving its
   await bridge.receive(read);
   assert.equal(requests.length, 1);
   assert.equal(replies.filter((x) => x.error).length, 5);
+});
+test("the sidebar opens the same shared viewer in the main editor group and keeps the theme in sync", async (t) => {
+  const extensionPath = await mkdtemp(join(tmpdir(), "fc-editor-"));
+  t.after(() => rm(extensionPath, { recursive: true, force: true }));
+  const { url } = await serve(t);
+  const canvas = join(extensionPath, "dist", "canvas");
+  await mkdir(canvas, { recursive: true });
+  await writeFile(join(canvas, "canvas.cjs"), "console.log(" + JSON.stringify(url) + ");");
+  const editor = await workbenchHost({ files: { "order.ts": "export const order = 1;" }, extensionPath });
+  t.after(() => editor.dispose());
+  const sidebar = await editor.sidebar();
+  const sharedAssets = /dist\/canvas\/viewer\.js/;
+  assert.match(sidebar.webview.html, sharedAssets);
+  assert.match(sidebar.webview.html, /data-surface="sidebar"/);
+  await sidebar.webview.send({ type: "openCanvas" });
+  const [main] = editor.panels;
+  assert.match(main.webview.html, sharedAssets);
+  assert.match(main.webview.html, /data-surface="editor"/);
+  assert.match(main.webview.html, /data-workbench-theme="paper"/);
+  assert.equal(main.title, "FlowCarto · 项目画布 · demo");
+  assert.equal(main.viewColumn, editor.host.vscode.ViewColumn.Active);
+  await editor.command("logicWorkbench.open");
+  assert.equal(editor.panels.length, 1);
+  await sidebar.webview.send({ type: "workbenchTheme", theme: "emerald" });
+  assert.deepEqual(main.webview.posted.at(-1), { type: "workbenchTheme", theme: "emerald" });
+  await main.webview.send({ type: "workbenchTheme", theme: "paper" });
+  assert.deepEqual(sidebar.webview.posted.at(-1), { type: "workbenchTheme", theme: "paper" });
+  await main.webview.send({ type: "workbenchTheme", theme: "titanium" });
+  main.dispose();
+  await editor.command("logicWorkbench.open");
+  assert.match(editor.panels.at(-1).webview.html, /data-workbench-theme="titanium"/);
+  await editor.command("logicWorkbench.editorTools");
+  assert.equal(editor.panels.at(-1).title, "FlowCarto · 编辑器工具");
 });

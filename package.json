@@ -2,7 +2,7 @@
   "name": "business-logic-workbench",
   "displayName": "FlowCarto · 业务逻辑地图",
   "description": "【内测】按业务能力理解 Python、JavaScript 和 TypeScript 项目，在架构图上查看改动、依赖和源码依据。",
-  "version": "4.5.0",
+  "version": "4.5.1",
   "publisher": "logic-workbench",
   "repository": {
     "type": "git",
@@ -89,7 +89,7 @@
       },
       {
         "command": "logicWorkbench.open",
-        "title": "打开项目逻辑图",
+        "title": "在主区打开项目画布",
         "category": "FlowCarto",
         "icon": "$(open-preview)"
       },
