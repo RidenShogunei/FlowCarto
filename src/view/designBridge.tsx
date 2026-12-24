@@ -1,3 +1,4 @@
+import { canvasFetch } from "./canvasTransport";
 import { createContext, useContext, useEffect, useState } from "react";
 import { emptyDesign, parseDesign, type Capability, type Design } from "../designRules";
 import type { DesignSnapshot } from "../designStore";
@@ -61,7 +62,7 @@ export function canvasChannel(token: string): Transport {
       return parseDesign(JSON.parse(await file.text()));
     }
     const writing = op.action === "save" || !!op.patch;
-    const response = await fetch(op.action === "reviews" ? "/reviews" : "/design", {
+    const response = await canvasFetch(op.action === "reviews" ? "/reviews" : "/design", {
       headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
       cache: "no-store",
       method: writing ? "POST" : "GET",

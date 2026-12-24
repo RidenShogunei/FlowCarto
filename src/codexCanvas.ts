@@ -1,3 +1,4 @@
+import { connectRuntime, instanceId } from "./projectRuntime";
 import { composeName } from "./evidenceWorker";
 declare const FLOWCARTO_ICON: string;
 import { reviews } from "./reviewStore";
@@ -459,6 +460,11 @@ async function serve(root: string) {
       res.end(asset[1]);
       return;
     }
+    if (req.method === "GET" && req.url === "/instance") {
+      res.setHeader("Content-Type", "text/plain");
+      res.end(instanceId(token));
+      return;
+    }
     if (req.headers.authorization !== "Bearer " + token) return reject();
     lastVisit = Date.now();
     const reviewing = req.url === "/reviews";
@@ -648,19 +654,39 @@ else {
     throw Error("node canvas.cjs <root> [--start]");
   const root = resolve(folder);
   if (!flag) void serve(root);
-  else {
-    const child = spawn(process.execPath, [__filename, root], {
-      detached: true,
-      windowsHide: true,
-      stdio: ["ignore", "ignore", "ignore", "ipc"],
-    });
-    child.once("exit", () => {
-      console.error("画布未能启动");
-      process.exitCode = 1;
-    });
-    child.once("message", (url) => {
-      console.log(url);
-      child.unref();
-    });
-  }
+  else
+    void connectRuntime(
+      root,
+      () =>
+        new Promise<string>((resolve, reject) => {
+          const child = spawn(process.execPath, [__filename, root], {
+            detached: true,
+            windowsHide: true,
+            stdio: ["ignore", "ignore", "ignore", "ipc"],
+          });
+          const timer = setTimeout(() => {
+            child.kill();
+            reject(Error("启动超时"));
+          }, 60000);
+          child.once("error", (e) => {
+            clearTimeout(timer);
+            reject(e);
+          });
+          child.once("exit", () => {
+            clearTimeout(timer);
+            reject(Error("画布未能启动"));
+          });
+          child.once("message", (url) => {
+            clearTimeout(timer);
+            child.unref();
+            resolve(String(url));
+          });
+        }),
+    ).then(
+      (url) => console.log(url),
+      () => {
+        console.error("无法连接项目画布，请检查本地服务与缓存权限。");
+        process.exitCode = 1;
+      },
+    );
 }

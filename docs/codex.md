@@ -1,12 +1,12 @@
 # 在 Codex 中使用 FlowCarto
 
-FlowCarto 有两个独立安装包。VSIX 提供编辑器里的实时工作台，Codex 本地插件提供 AI 业务图、实时调用画布和一次性查询。使用任一端都无需先安装另一端。编辑器设置中的「Codex CLI」则是为业务图选择模型。
+FlowCarto 提供 VSIX 和 Codex 两种安装包。VS Code、Cursor 和 Codex 的默认画布使用同一份前端和项目服务。安装包可以分别安装。在本机同一系统用户下打开同一项目目录即可复用图和模型设置。仅关闭当前标签页不会主动停止其他端，停止项目监听会使所有端断开。
 
 ## 从本地目录安装
 
 画布与 VS Code 共用「关键决策」。选择候选或判断可直接定位源码。只有手动点「AI 补充分析」才会为该项单独请求模型。
 
-4.4.1 预览版使用 `dist/flowcarto-codex-4.4.1.zip`。更新后重新启动本地画布进程以载入新版本。可选的 [Python 后台环境](analysis-engine.md) 与编辑器共用。「实现路径」即使在暂停智能更新时也能查看。
+4.5.0 预览版使用 `dist/flowcarto-codex-4.5.0.zip`。更新后重新启动本地画布进程以载入新版本。可选的 [Python 后台环境](analysis-engine.md) 与编辑器共用。「实现路径」即使在暂停智能更新时也能查看。
 
 已发布的内测包可从这里获取。[下载 FlowCarto 3.0.1 内测版 Codex 安装包](https://github.com/RidenShogunei/FlowCarto/releases/download/v3.0.1-beta.1/flowcarto-codex-3.0.1.zip)。请解压 `flowcarto-codex-3.0.1.zip`，保留隐藏目录 `.agents`。GitHub 自动生成的 Source code 压缩包仅包含源码。
 

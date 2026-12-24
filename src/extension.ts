@@ -1,3 +1,4 @@
+import { SharedCanvases, sharedAvailable } from "./sharedCanvasHost";
 import { EvidenceQueue } from "./evidenceWorker";
 import { reviews } from "./reviewStore";
 import { readDesign, saveDesign } from "./designStore";
@@ -898,14 +899,53 @@ export async function activate(context: vscode.ExtensionContext) {
     else void sidebar.webview.postMessage({ type: "selectWorkspace", hasFolders: folders.length > 0 });
   }
 
-  async function open() {
+  const shared = new SharedCanvases(context, (folder) => void safely(() => connectProject(folder).open())());
+  context.subscriptions.push(shared);
+  let sharedSide: vscode.Disposable | undefined;
+  let sharedView: vscode.WebviewView | undefined;
+  let sideFolder: vscode.WorkspaceFolder | undefined;
+  let sideGeneration = 0;
+  async function refreshShared(folder?: vscode.WorkspaceFolder) {
+    const view = sharedView;
+    if (!view) return;
+    const generation = ++sideGeneration;
+    sharedSide?.dispose();
+    sharedSide = undefined;
+    sideFolder = folder;
+    if (!folder) {
+      view.webview.html = "<p>请通过顶部的 FlowCarto 按钮选择项目文件夹。</p>";
+      return;
+    }
+    view.webview.html = "<p>正在连接项目画布…</p>";
+    try {
+      const connection = await shared.attach(
+        folder,
+        view.webview,
+        false,
+        () => sharedView === view && generation === sideGeneration,
+      );
+      if (generation === sideGeneration) sharedSide = connection;
+      else connection?.dispose();
+    } catch {
+      if (generation === sideGeneration)
+        view.webview.html = "<p>无法启动共享画布。可通过命令面板打开 FlowCarto 编辑器工具。</p>";
+    }
+  }
+  async function open(settings = false, tools = false) {
     const folders = localFolders();
     if (!folders.length) {
       void vscode.window.showInformationMessage("请在 VS Code 通过「文件 → 打开文件夹」打开本地项目目录。");
       return;
     }
-    const folder = folders.find((item) => project?.matches(item)) ?? (await chooseFolder(folders));
-    if (folder) await connectProject(folder).open();
+    const folder =
+      folders.find((item) => item.uri.toString() === sideFolder?.uri.toString()) ??
+      folders.find((item) => project?.matches(item)) ??
+      (await chooseFolder(folders));
+    if (!folder) return;
+    if (!tools && sharedAvailable(context)) {
+      if (sharedView && !sideFolder) void refreshShared(folder);
+      await shared.open(folder, settings);
+    } else await connectProject(folder).open(settings ? "settings" : undefined);
   }
 
   async function selectProjectFolder() {
@@ -915,7 +955,11 @@ export async function activate(context: vscode.ExtensionContext) {
       return;
     }
     const folder = await chooseFolder(folders);
-    if (folder) connectProject(folder);
+    if (folder) {
+      if (sharedView) await refreshShared(folder);
+      else if (sharedAvailable(context)) await shared.open(folder);
+      else connectProject(folder);
+    }
   }
 
   const safely = (action: () => Thenable<unknown> | Promise<unknown>) => async () => {
@@ -966,6 +1010,26 @@ export async function activate(context: vscode.ExtensionContext) {
       sidebarId,
       {
         async resolveWebviewView(view) {
+          if (sharedAvailable(context)) {
+            sharedView = view;
+            view.onDidDispose(() => {
+              if (sharedView !== view) return;
+              sharedView = undefined;
+              sideGeneration++;
+              sharedSide?.dispose();
+              sharedSide = undefined;
+            });
+            const folders = localFolders();
+            const active = vscode.window.activeTextEditor?.document.uri;
+            const selected = active && vscode.workspace.getWorkspaceFolder(active);
+            await refreshShared(
+              folders.find((f) => f.uri.toString() === sideFolder?.uri.toString()) ??
+                (folders.length === 1
+                  ? folders[0]
+                  : folders.find((f) => f.uri.toString() === selected?.uri.toString())),
+            );
+            return;
+          }
           sidebar = view;
           const messages = view.webview.onDidReceiveMessage(async (message: ViewMessage) => {
             if (sidebar !== view) return;
@@ -991,7 +1055,13 @@ export async function activate(context: vscode.ExtensionContext) {
     ),
     vscode.commands.registerCommand(
       "logicWorkbench.configureModel",
-      safely(() => (project ? project.open("settings") : settings.open())),
+      safely(() =>
+        sharedAvailable(context) && localFolders().length
+          ? open(true)
+          : project
+            ? project.open("settings")
+            : settings.open(),
+      ),
     ),
     vscode.commands.registerCommand(
       "logicWorkbench.clearModel",
@@ -1011,19 +1081,33 @@ export async function activate(context: vscode.ExtensionContext) {
       settings.refresh();
       project?.setSidebar(sidebar);
     }),
-    vscode.commands.registerCommand("logicWorkbench.open", safely(open)),
+    vscode.commands.registerCommand(
+      "logicWorkbench.open",
+      safely(() => open()),
+    ),
+    vscode.commands.registerCommand(
+      "logicWorkbench.editorTools",
+      safely(() => open(false, true)),
+    ),
     vscode.commands.registerCommand("logicWorkbench.selectProjectFolder", safely(selectProjectFolder)),
     vscode.workspace.registerTextDocumentContentProvider(scheme, {
       provideTextDocumentContent: (uri) => project?.snapshotContent(uri) ?? "",
     }),
     vscode.workspace.onDidChangeWorkspaceFolders(() => {
+      if (sharedView && !localFolders().some((f) => f.uri.toString() === sideFolder?.uri.toString()))
+        void refreshShared(localFolders().length === 1 ? localFolders()[0] : undefined);
       if (!localFolders().some((folder) => project?.matches(folder))) {
         project?.dispose();
         project = undefined;
       }
       refreshSidebar();
     }),
-    { dispose: () => project?.dispose() },
+    {
+      dispose: () => {
+        sharedSide?.dispose();
+        project?.dispose();
+      },
+    },
   );
 }
 

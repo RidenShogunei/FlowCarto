@@ -27,6 +27,8 @@ def verify_vsix(path, package):
                             f"VSIX is missing the current {item}")
         for file in ("extension.cjs", "script-structure.cjs", "index.html", "workbench.js"):
             require(bundle.getinfo("extension/dist/" + file).file_size, f"Empty {file}")
+        for file in ("canvas.cjs", "viewer.js", "viewer.css"):
+            require(bundle.getinfo("extension/dist/canvas/" + file).file_size, f"Missing shared canvas {file}")
         require(bundle.testzip() is None, "VSIX CRC error")
 
 
@@ -62,6 +64,11 @@ def main():
     codex = dist / f"flowcarto-codex-{version}.zip"
     verify_vsix(vsix, package)
     build_codex(codex, version)
+    with ZipFile(vsix) as editor, ZipFile(codex) as canvas:
+        for name in ("viewer.js", "viewer.css", "canvas.cjs"):
+            require(editor.read("extension/dist/canvas/" + name) ==
+                    canvas.read("plugins/flowcarto/skills/flowcarto/scripts/" + name),
+                    f"Editor and Codex builds diverged: {name}")
     checksums = "".join(
         f"{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.name}\n"
         for path in (vsix, codex)

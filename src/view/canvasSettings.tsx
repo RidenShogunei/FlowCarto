@@ -1,3 +1,4 @@
+import { canvasFetch } from "./canvasTransport";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ModelSettingsMessage, ModelSettingsReply } from "../modelSettingsProtocol";
 import { ModelSettings } from "./modelSettings";
@@ -18,7 +19,7 @@ function channel(token: string | null, fail: (message: string) => void) {
     active.set(key, op);
     fail("");
     try {
-      const response = await fetch("/settings", {
+      const response = await canvasFetch("/settings", {
         method: "POST",
         headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
         body: JSON.stringify(message),

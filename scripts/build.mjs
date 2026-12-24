@@ -1,8 +1,10 @@
+import { buildCanvas } from "./build-canvas.mjs";
 import { cp, mkdir } from "node:fs/promises";
 import { build } from "esbuild";
 
 await mkdir("dist", { recursive: true });
 await Promise.all([
+  buildCanvas("dist/canvas"),
   build({
     entryPoints: ["src/extension.ts"],
     outfile: "dist/extension.cjs",

@@ -1,5 +1,6 @@
-import { build } from "esbuild";
-import { cp, mkdir, readFile, readdir, writeFile } from "node:fs/promises";
+import { buildCanvas } from "./build-canvas.mjs";
+
+import { cp, mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 async function packageCodex(root) {
@@ -18,31 +19,8 @@ async function packageCodex(root) {
   for (const file of ["LICENSE", "THIRD_PARTY_NOTICES.txt", "media/flowcarto.png"]) {
     await cp(file, join(plugin, file.split("/").at(-1)));
   }
-  for (const file of await readdir("analyzer")) {
-    if (file.endsWith(".py")) await cp(join("analyzer", file), join(scripts, "analyzer", file));
-  }
-  const icon = (await readFile("media/flowcarto.png")).toString("base64");
-  await build({
-    define: { FLOWCARTO_ICON: JSON.stringify(icon) },
-    entryPoints: { inspect: "src/codexInspect.ts", canvas: "src/codexCanvas.ts" },
-    bundle: true,
-    platform: "node",
-    target: "node22",
-    format: "cjs",
-    minify: true,
-    legalComments: "linked",
-    outdir: scripts,
-    outExtension: { ".js": ".cjs" },
-  });
-  await build({
-    entryPoints: ["src/view/codexCanvas.tsx"],
-    bundle: true,
-    platform: "browser",
-    target: "chrome120",
-    minify: true,
-    define: { "process.env.NODE_ENV": '"production"' },
-    outfile: join(scripts, "viewer.js"),
-  });
+
+  await buildCanvas(scripts, true);
 }
 
 await packageCodex(process.argv[2] ?? "dist/codex");

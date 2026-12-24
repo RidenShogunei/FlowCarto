@@ -1,3 +1,4 @@
+import { canvasFetch, editor } from "./canvasTransport";
 import { DesignChannel, canvasChannel } from "./designBridge";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -13,14 +14,14 @@ import { CanvasSettings } from "./canvasSettings";
 import { BusinessCanvas } from "./canvasBusinessView";
 import "./codexCanvas.css";
 
-const token = location.hash.slice(1) || sessionStorage.getItem("canvas");
+const token = editor ? null : location.hash.slice(1) || sessionStorage.getItem("canvas");
 if (token) {
   sessionStorage.setItem("canvas", token);
   history.replaceState(null, "", location.pathname);
 }
 applyTheme(localStorage.getItem("theme") ?? "paper");
 const api = (url: string, method = "GET") =>
-  fetch(url, { method, headers: { Authorization: "Bearer " + token }, cache: "no-store" });
+  canvasFetch(url, { method, headers: { Authorization: "Bearer " + token }, cache: "no-store" });
 type Focus = { file: string; line?: number; symbol?: string };
 type Panel = { kind: "file"; focus: Focus } | { kind: "wire"; from: string; to: string } | { kind: "changes" };
 
@@ -161,7 +162,16 @@ function App() {
   const [state, set] = useState<CanvasUpdate>({ serial: -1 });
   const [status, report] = useState("正在连接");
   const [stopped, stop] = useState(false);
-  const [settings, configure] = useState(false);
+  const [confirmStop, askStop] = useState(false);
+  const [settings, configure] = useState(document.body.dataset.settings === "true");
+  useEffect(() => {
+    if (!editor) return;
+    const receive = (event: MessageEvent) => {
+      if (event.data?.type === "canvasSettings") configure(true);
+    };
+    window.addEventListener("message", receive);
+    return () => window.removeEventListener("message", receive);
+  }, []);
   const [mode, switchMode] = useState<"business" | "source">();
   const business = mode
     ? mode === "business"
@@ -225,7 +235,7 @@ function App() {
   }, [stopped]);
   const data = state.snapshot;
   const graph = useMemo(() => data && canvasLayer(data, folder, query, page), [data, folder, query, page]);
-  if (stopped) return <div className="fc-wait">已停止监听。可在 Codex 里重新打开 FlowCarto。</div>;
+  if (stopped) return <div className="fc-wait">已停止监听。请关闭当前页面后重新打开 FlowCarto。</div>;
   if (!graph || !data)
     return (
       <div className="fc-wait">
@@ -263,7 +273,7 @@ function App() {
   return (
     <main className="fc pl-root">
       <header>
-        <img src="/icon.png" alt="" />
+        <img src={document.body.dataset.icon || "/icon.png"} alt="" />
         <strong>FlowCarto</strong>
         <span className="fc-status" data-on={status === "实时跟随" && !state.error}>
           {state.error ? "更新暂停" : state.polling && status === "实时跟随" ? "定时同步 · 约 2 秒" : status} · R
@@ -271,7 +281,7 @@ function App() {
         </span>
         <div className="fc-switch">
           <button aria-pressed={business} onClick={() => switchMode("business")}>
-            {state.business?.enabled && !business ? "AI 业务图 · 运行中" : "AI 业务图"}
+            {state.business?.busy && !business ? "AI 业务图 · 运行中" : "AI 业务图"}
           </button>
           <button aria-pressed={!business} onClick={() => switchMode("source")}>
             源码图
@@ -280,23 +290,40 @@ function App() {
         <button className="fc-stop fc-model" title={state.modelLabel} onClick={() => configure(true)}>
           模型设置 <span>{state.modelLabel}</span>
         </button>
+        {editor && (
+          <button className="fc-stop" onClick={() => editor?.postMessage({ type: "editorTools" })}>
+            编辑器工具
+          </button>
+        )}
         <ThemePicker
           send={(m) => {
             if (m.type === "workbenchTheme") localStorage.setItem("theme", m.theme);
           }}
         />
-        <button
-          className="fc-stop"
-          onClick={async () => {
-            try {
-              if ((await api("/stop", "POST")).ok) stop(true);
-            } catch {
-              report("连接已断开");
-            }
-          }}
-        >
-          停止监听
-        </button>
+        {!confirmStop ? (
+          <button className="fc-stop" onClick={() => askStop(true)}>
+            停止监听
+          </button>
+        ) : (
+          <>
+            <span>所有连接到本项目的画布都会断开</span>
+            <button className="fc-stop" onClick={() => askStop(false)}>
+              取消
+            </button>
+            <button
+              className="fc-stop"
+              onClick={async () => {
+                try {
+                  if ((await api("/stop", "POST")).ok) stop(true);
+                } catch {
+                  report("连接已断开");
+                }
+              }}
+            >
+              确认停止项目监听
+            </button>
+          </>
+        )}
       </header>
       {state.indexError && <div role="alert">{state.indexError}</div>}
       {settings && <CanvasSettings token={token} project={data.project} close={() => configure(false)} />}

@@ -54,6 +54,13 @@ export function protect(input: string, operation: "Protect" | "Unprotect", scope
   });
 }
 
+export async function projectKey(root: string) {
+  const path = await realpath(root);
+  return createHash("sha256")
+    .update(process.platform === "win32" ? path.toLowerCase() : path)
+    .digest("hex");
+}
+
 export class CanvasModels {
   private config: Config = { backend: "cli" };
   private warning?: string;
@@ -65,10 +72,7 @@ export class CanvasModels {
   constructor(private readonly directory = join(homedir(), ".flowcarto", "codex")) {}
   async load(root: string) {
     setCliWorkspaceTrust(() => true);
-    const path = await realpath(root);
-    this.scope = createHash("sha256")
-      .update(this.windows ? path.toLowerCase() : path)
-      .digest("hex");
+    this.scope = await projectKey(root);
     this.file = join(this.directory, this.scope + ".json");
     try {
       const text = await readFile(this.file, "utf8");

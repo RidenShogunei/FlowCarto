@@ -19,3 +19,4 @@
 !dist/tokens.css
 !dist/styles.css
 !dist/index.html
+!dist/canvas/**
