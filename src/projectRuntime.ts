@@ -18,26 +18,58 @@ export function endpoint(url: string) {
   if (!/^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}\/#(?:[a-f0-9]{64})$/.test(url)) throw Error("无效的本机画布地址");
   return new URL(url);
 }
-async function alive(address: string) {
+const versionPattern = /^\d{1,5}\.\d{1,5}\.\d{1,5}$/;
+export const runtimeVersionHeader = "x-flowcarto-version";
+
+function older(current: string | null, requested: string) {
+  if (!current || !versionPattern.test(current)) return true;
+  const a = current.split(".").map(Number);
+  const b = requested.split(".").map(Number);
+  const first = a.findIndex((value, i) => value !== b[i]);
+  return first >= 0 && a[first] < b[first];
+}
+
+async function probe(address: string) {
   const { origin, hash } = endpoint(address);
   try {
     const res = await fetch(origin + "/instance", { redirect: "error", signal: AbortSignal.timeout(3000) });
-    return res.ok && (await res.text()) === instanceId(hash.slice(1));
-  } catch {
-    return false;
+    if (res.ok && (await res.text()) === instanceId(hash.slice(1)))
+      return { version: res.headers.get(runtimeVersionHeader) };
+  } catch (error) {
+    const cause = error instanceof Error ? (error.cause as NodeJS.ErrnoException | undefined) : undefined;
+    if (cause?.code !== "ECONNREFUSED") throw Error("暂时无法确认现有项目后台的状态，请稍后重试。");
   }
+}
+
+async function retire(address: string) {
+  const { origin, hash } = endpoint(address);
+  const res = await fetch(origin + "/stop", {
+    method: "POST",
+    headers: { Authorization: "Bearer " + hash.slice(1) },
+    redirect: "error",
+    signal: AbortSignal.timeout(35000),
+  });
+  if (!res.ok || (await res.json()).stopped !== true) throw Error("旧版项目后台未确认保存并退出。");
+  const deadline = Date.now() + 5000;
+  while (Date.now() < deadline) {
+    // An accepted /stop can close its socket during this last probe.
+    if (!(await probe(address).catch(() => undefined))) return;
+    await wait(150);
+  }
+  throw Error("旧版项目后台尚未退出。");
 }
 
 export async function connectRuntime(
   root: string,
   launch: () => Promise<string>,
   dir = join(homedir(), ".flowcarto", "runtime"),
+  version?: string,
 ) {
   const key = await projectKey(root);
   await mkdir(dir, { recursive: true, mode: 0o700 });
   const lock = join(dir, key + ".lock");
   // Serialize cold starts, including the first launch from two different editors.
-  const end = Date.now() + 90000;
+  const end = Date.now() + 150000;
   let handle;
   while (!handle) {
     try {
@@ -45,7 +77,7 @@ export async function connectRuntime(
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
       const info = await stat(lock).catch(() => undefined);
-      if (info && Date.now() - info.mtimeMs > 75000) await unlink(lock).catch(() => {});
+      if (info && Date.now() - info.mtimeMs > 135000) await unlink(lock).catch(() => {});
       if (Date.now() > end) throw Error("本地画布启动超时，请稍后重试");
       await wait(150);
     }
@@ -62,7 +94,15 @@ export async function connectRuntime(
       "画布地址",
     );
     const record = await registry.read();
-    if (record && (await alive(record.map))) return record.map;
+    if (record) {
+      const service = await probe(record.map);
+      if (service) {
+        if (!version || !older(service.version, version)) return record.map;
+        // /stop replies after the worker flushes its map and index. Do not run
+        // two workers against the same cache, even during an upgrade.
+        await retire(record.map);
+      }
+    }
     const url = await launch();
     endpoint(url);
     registry.write(url);

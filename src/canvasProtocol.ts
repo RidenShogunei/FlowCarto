@@ -28,6 +28,11 @@ export type BusinessView = {
   evidenceReport?: import("./flowEvidence").EvidenceReport;
   fullSource?: boolean;
   retryBuild?: boolean;
+  architectureRefresh?: {
+    revision: number;
+    phase: "waiting" | "queued" | "building" | "retained" | "superseded";
+    reason: string;
+  };
   paused?: boolean;
   restored?: boolean;
   imported?: boolean;

@@ -5,10 +5,11 @@ import { join } from "node:path";
 // Keep the editor and browser assets byte-identical. Only the transport differs.
 export async function buildCanvas(outdir, withInspector = false) {
   const icon = (await readFile("media/flowcarto.png")).toString("base64");
+  const { version } = JSON.parse(await readFile("package.json", "utf8"));
   const entryPoints = { canvas: "src/codexCanvas.ts" };
   if (withInspector) entryPoints.inspect = "src/codexInspect.ts";
   await build({
-    define: { FLOWCARTO_ICON: JSON.stringify(icon) },
+    define: { FLOWCARTO_ICON: JSON.stringify(icon), FLOWCARTO_VERSION: JSON.stringify(version) },
     entryPoints,
     bundle: true,
     platform: "node",

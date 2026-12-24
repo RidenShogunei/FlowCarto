@@ -1,6 +1,7 @@
-import { connectRuntime, instanceId } from "./projectRuntime";
+import { connectRuntime, instanceId, runtimeVersionHeader } from "./projectRuntime";
 import { composeName } from "./evidenceWorker";
 declare const FLOWCARTO_ICON: string;
+declare const FLOWCARTO_VERSION: string;
 import { reviews } from "./reviewStore";
 import { readDesign, saveDesign } from "./designStore";
 import { randomBytes } from "node:crypto";
@@ -462,10 +463,12 @@ async function serve(root: string) {
     }
     if (req.method === "GET" && req.url === "/instance") {
       res.setHeader("Content-Type", "text/plain");
+      res.setHeader(runtimeVersionHeader, FLOWCARTO_VERSION);
       res.end(instanceId(token));
       return;
     }
     if (req.headers.authorization !== "Bearer " + token) return reject();
+    if (closing && req.url !== "/stop") return reject(503);
     lastVisit = Date.now();
     const reviewing = req.url === "/reviews";
     if ((reviewing || req.url === "/design") && (req.method === "GET" || req.method === "POST")) {
@@ -682,10 +685,12 @@ else {
             resolve(String(url));
           });
         }),
+      undefined,
+      FLOWCARTO_VERSION,
     ).then(
       (url) => console.log(url),
-      () => {
-        console.error("无法连接项目画布，请检查本地服务与缓存权限。");
+      (error) => {
+        console.error(error instanceof Error ? error.message : "无法连接项目画布，请检查本地服务与缓存权限。");
         process.exitCode = 1;
       },
     );

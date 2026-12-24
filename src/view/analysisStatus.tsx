@@ -22,7 +22,16 @@ function coverageReason(deferred = 0, gaps: string[] = []) {
 
 export function canvasBuildState(view: BusinessView, snapshot: CanvasSnapshot): State {
   const { atlas, enabled, error, busy, tasks, verified, retryBuild, previousModel } = view;
-  if (busy) return { title: "建图中", reason: busy, tone: "active" };
+  const refresh = view.architectureRefresh;
+  if (busy) {
+    if (!refresh) return { title: "建图中", reason: busy, tone: "active" };
+    const queued = refresh.phase === "queued";
+    return {
+      title: queued ? "架构核对排队" : "正在核对架构",
+      reason: "R" + refresh.revision + " · " + refresh.reason + (queued ? "" : " · " + busy),
+      tone: "active",
+    };
+  }
   if (error || retryBuild)
     return {
       title: retryBuild ? "建图中断" : "分析失败",
@@ -37,9 +46,24 @@ export function canvasBuildState(view: BusinessView, snapshot: CanvasSnapshot): 
     return atlas || tasks
       ? { title: "已暂停", reason: ["智能更新已关闭", gap].filter(Boolean).join(" · "), tone: "idle" }
       : { title: "尚未开始", reason: "等待启用 AI 业务图", tone: "idle" };
+  if (refresh && refresh.phase !== "building" && refresh.phase !== "queued")
+    return {
+      title:
+        refresh.phase === "waiting"
+          ? "架构核对等待"
+          : refresh.phase === "superseded"
+            ? "本轮核对已停止"
+            : "沿用已有架构",
+      reason: "R" + refresh.revision + " · " + refresh.reason + (gap ? " · " + gap : ""),
+      tone: refresh.phase === "retained" ? "idle" : "attention",
+    };
   if (gap || atlas?.partial || verified < tasks) {
     const reason = gap || "仍有未核对的任务，可在「分析详情与操作」中重新核对";
-    return { title: "建图已停止", reason: (view.restored ? "已恢复本地图 · " : "") + reason, tone: "attention" };
+    return {
+      title: verified < tasks ? "建图已停止" : "本轮建图已结束",
+      reason: (view.restored ? "已恢复本地图 · " : "") + reason,
+      tone: "attention",
+    };
   }
   if (atlas && atlas.revision !== snapshot.revision)
     return {

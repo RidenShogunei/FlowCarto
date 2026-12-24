@@ -258,21 +258,22 @@ export function BusinessCanvas({
   const shownProgress = allChanges ? changes?.progress : progress;
   const reading = reviewing?.status === "reading" || reviewing?.status === "waiting";
   const build = canvasBuildState(view, snapshot);
+  const queued = view.architectureRefresh?.phase === "queued";
   const strip = (
     <AnalysisStatus
       state={build}
-      verified={view.verified}
-      tasks={view.tasks}
+      verified={queued ? 0 : view.verified}
+      tasks={queued ? 0 : view.tasks}
       label={snapshot.indexing && !busy && !view.tasks ? "本地索引" : "建图任务"}
       changes={full}
     >
-      {view.total !== undefined && (
+      {!queued && view.total !== undefined && (
         <span>
           已读 {view.files}/{view.total} 个文件
         </span>
       )}
-      <span>建图请求 {view.rounds} 次</span>
-      {!!view.retries && <span>已重试 {view.retries} 次</span>}
+      {!queued && <span>建图请求 {view.rounds} 次</span>}
+      {!queued && !!view.retries && <span>已重试 {view.retries} 次</span>}
       {view.evidenceReport?.pending && <span>正在核对调用与条件</span>}
     </AnalysisStatus>
   );

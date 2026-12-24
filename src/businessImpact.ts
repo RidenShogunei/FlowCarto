@@ -128,6 +128,38 @@ export function businessImpact(
   const links = minus(a.calls, b.calls).length + minus(b.calls, a.calls).length;
   if (removed) return overview("原有入口移除或替换 " + removed + " 个");
   if (created) return overview("识别到 " + created + " 个新入口");
+  const modules = report.business?.tasks.overview?.layer;
+  if (modules?.architecture) {
+    const owners = new Map<string, Set<string>>();
+    for (const node of modules.nodes)
+      for (const file of node.capability?.files ?? []) {
+        const normalized = moves.get(file) ?? file;
+        const assigned = owners.get(normalized) ?? new Set<string>();
+        assigned.add(node.id);
+        owners.set(normalized, assigned);
+      }
+    const oldPaths = new Set([...before].map((file) => moves.get(file) ?? file));
+    const boundaries = (index: Index, scope: Set<string>, rename: Map<string, string>) => {
+      const result = new Set<string>();
+      for (const edge of index.links) {
+        if (!edge.target || edge.flow?.uncertain || !scope.has(edge.source.file) || !scope.has(edge.target.file))
+          continue;
+        const from = rename.get(edge.source.file) ?? edge.source.file;
+        const to = rename.get(edge.target.file) ?? edge.target.file;
+        if (from === to) continue;
+        const a = owners.get(from),
+          b = owners.get(to);
+        const newFile = !oldPaths.has(from) || !oldPaths.has(to);
+        if (!newFile && (!a?.size || !b?.size || [...a].some((id) => b.has(id)))) continue;
+        result.add(JSON.stringify([a?.size === 1 ? [...a][0] : from, b?.size === 1 ? [...b][0] : to]));
+      }
+      return result;
+    };
+    const oldEdges = boundaries(delta.before, before, moves);
+    const newEdges = boundaries(delta.after, after, new Map());
+    const changedEdges = minus(oldEdges, newEdges).length + minus(newEdges, oldEdges).length;
+    if (changedEdges) return overview("模块间或新增文件的已解析依赖变化 " + changedEdges + " 处");
+  }
   if (!changed.length && !links) return local("文件内容与已解析调用未变，仅移动位置");
   // Use the full cached diff, independent of the display's change limit.
   const locations: SourceRef[] = [];

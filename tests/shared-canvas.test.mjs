@@ -27,18 +27,28 @@ new Function("module", "exports", "require", bundle.outputFiles[0].text)(out, ou
 );
 const { connectRuntime, instanceId, endpoint, CanvasBridge } = out.exports;
 
-async function serve(t) {
+async function serve(t, { version, retire } = {}) {
   const token = "a".repeat(64);
   const requests = [];
-  const server = createServer((req, res) => {
+  const server = createServer(async (req, res) => {
     requests.push({ path: req.url, auth: req.headers.authorization });
     if (req.url === "/instance") {
+      if (version) res.setHeader("x-flowcarto-version", version);
       res.end(instanceId(token));
       return;
     }
     if (req.headers.authorization !== "Bearer " + token) {
       res.writeHead(403);
       res.end();
+      return;
+    }
+    if (retire && req.method === "POST" && req.url === "/stop") {
+      await retire();
+      res.once("finish", () => {
+        server.close();
+        server.closeAllConnections();
+      });
+      res.end(JSON.stringify({ stopped: true }));
       return;
     }
     res.end(JSON.stringify({ serial: 42, business: { verified: 3, tasks: 12 } }));
@@ -76,6 +86,33 @@ test(
     assert.throws(() => endpoint("http://example.org:80/#" + "a".repeat(64)));
   },
 );
+
+test("an upgrade retires the authenticated old service after saving and shares the new service with older clients", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "fc-upgrade-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  let saves = 0;
+  const old = await serve(t, {
+    retire: async () => {
+      saves++;
+    },
+  });
+  const next = await serve(t, { version: "4.5.3" });
+  const record = join(dir, "private");
+  await connectRuntime(dir, async () => old.url, record);
+  let launches = 0;
+  const launch = async () => {
+    assert.equal(saves, 1);
+    launches++;
+    return next.url;
+  };
+  const open = () => connectRuntime(dir, launch, record, "4.5.3");
+  assert.deepEqual(await Promise.all([open(), open()]), [next.url, next.url]);
+  assert.equal(launches, 1);
+  assert.equal(await connectRuntime(dir, launch, record, "4.5.2"), next.url);
+  assert.equal(launches, 1);
+  assert.equal(old.requests.filter((r) => r.path === "/stop" && r.auth).length, 1);
+  assert.ok(old.requests.filter((r) => r.path === "/instance").every((r) => !r.auth));
+});
 
 test("the trusted editor relay streams the same project state without giving its token to the webview", async (t) => {
   const { url, requests } = await serve(t);

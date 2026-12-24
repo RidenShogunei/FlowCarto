@@ -1534,3 +1534,114 @@ test("an editor report and its older diff baseline survive analysis, reload and 
   assert.equal(restored.view(second, true).liveChanges.round.items.length, 0);
   assert.equal(restored.view(second, true).liveChanges.items.length, 1);
 });
+test("restored architectures wait for a ready index, rebuild verified structural changes once, and ignore local saves", async (t) => {
+  const files = { "entry.ts": "export function query() { return 1; }", "result.ts": "export const result = 1;" };
+  const updated = {
+    ...files,
+    "entry.ts": 'import { guard } from "./guard";\nexport function query() { return guard(); }',
+    "guard.ts": "export function guard() { return true; }",
+  };
+  const architecture = (to) => ({
+    kind: "architecture",
+    name: "查询",
+    audience: "查询人员",
+    purpose: "核对输入并返回查询结果",
+    nodes: [
+      { ...node("query", "接收查询", to ? 2 : 1, "module"), files: ["F1"] },
+      { ...node("result", to ? "校验计划" : "返回结果", 1, "module"), refs: ["F2:1"], files: ["F2"] },
+    ],
+    edges: to
+      ? [
+          {
+            from: "query",
+            to: "result",
+            relation: "calls",
+            title: "执行前校验",
+            detail: "发起查询时先校验",
+            refs: ["F1:2", "F2:1"],
+          },
+        ]
+      : [],
+    paths: [],
+    assign: {},
+  });
+  const answer = (request) =>
+    request.messages[0].content.includes("architecture")
+      ? architecture(true)
+      : request.messages.at(-1).content.startsWith("[")
+        ? []
+        : { leaf: "当前职责已是最小规则" };
+  const { profile, requests } = await provider(
+    t,
+    Array.from({ length: 10 }, () => answer),
+  );
+  const base = ready(44, files);
+  const report = {
+    scope: { group: "all", include: [], exclude: [] },
+    coverage: { complete: true, analysis: { gaps: [], verifiedPaths: 1, paths: 1 } },
+    business: {
+      version: 1,
+      tasks: {
+        overview: parseBusiness(
+          JSON.stringify(architecture(false)),
+          new BusinessEvidence(base, Object.keys(files)).packet(),
+        ),
+      },
+      gaps: {},
+    },
+  };
+  const current = ready(55, updated);
+  current.indexes.script.structure.links.push({
+    kind: "call",
+    source: { file: "entry.ts", line: 2, endLine: 2, revision: 55 },
+    target: { file: "guard.ts", line: 1, endLine: 1, revision: 55 },
+    label: "query → guard",
+  });
+  const incomplete = {
+    ...current,
+    indexes: {
+      ...current.indexes,
+      http: { ...current.indexes.http },
+      script: { ...current.indexes.script, failed: true },
+    },
+  };
+  const canvas = new CanvasBusiness(
+    () => {},
+    () => profile,
+    8,
+  );
+  t.after(() => canvas.pause());
+  canvas.restored(
+    {
+      baseline: base,
+      last: { id: 55, hash: sourceHash(updated) },
+      report,
+      notes: [],
+      depth: 1,
+      follow: true,
+    },
+    base,
+    incomplete,
+    Date.now(),
+  );
+  assert.equal(canvas.view.atlas.revision, 44);
+  assert.equal(canvas.view.architectureRefresh.phase, "waiting");
+  canvas.update(current);
+  assert.equal(canvas.view.architectureRefresh.phase, "queued", canvas.view.architectureRefresh.reason);
+  assert.equal(canvas.view.architectureRefresh.revision, 55);
+  await until(() => canvas.view.atlas.revision === 55 && !canvas.view.busy);
+  assert.equal(canvas.view.atlas.layers.project.nodes[1].title, "校验计划");
+  const calls = () => requests.filter((request) => request.messages[0].content.includes("architecture")).length;
+  assert.equal(calls(), 1);
+  const stable = ready(56, { ...updated, "result.ts": "export const result = 2;" });
+  stable.indexes.script.structure.links = current.indexes.script.structure.links.map((edge) => ({
+    ...edge,
+    source: { ...edge.source, revision: 56 },
+    target: { ...edge.target, revision: 56 },
+  }));
+  canvas.update(stable);
+  await wait(850);
+  assert.equal(calls(), 1);
+  assert.equal(canvas.view.atlas.revision, 55);
+  assert.equal(canvas.view.architectureRefresh.phase, "retained");
+});

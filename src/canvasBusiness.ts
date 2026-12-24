@@ -5,6 +5,7 @@ import { sourceHash, cachedView, type StoredMap } from "./canvasCache";
 import { BusinessRun, carryInputs, type BusinessState } from "./businessRun";
 import { businessAtlas } from "./businessAtlas";
 import { BusinessWatch } from "./businessWatch";
+import { BusinessBaseline } from "./businessChanges";
 import { selectedFiles } from "./agentSources";
 import { recordIndex, emptyStructure } from "./liveArchitecture";
 import { setCliWorkspaceTrust } from "./codexCli";
@@ -69,6 +70,7 @@ export class CanvasBusiness {
   private profile?: ModelProfile;
   private checkpoint?: { revision: Revision; report: ModelReport };
   private automatic = false;
+  private architectureBaseline?: BusinessBaseline;
   private stamp?: { id: number; hash: string };
   private draft?: BusinessState;
   private draftRevision?: Revision;
@@ -188,8 +190,7 @@ export class CanvasBusiness {
       }
     }
     const unchanged = current.id === data.last.id;
-    if (unchanged) {
-      // Resume missing notes only. Never start a graph rebuild on reopen.
+    if (unchanged && (base.id === current.id || !atlas.layers.project?.architecture)) {
       this.follow();
     } else {
       this.sync(false);
@@ -208,6 +209,7 @@ export class CanvasBusiness {
     this.watch.cancel();
     this.watch = new BusinessWatch(() => this.refreshNotes(), this.delay);
     this.automatic = false;
+    this.architectureBaseline = undefined;
     this.stamp = undefined;
     this.profile =
       this.checkpoint =
@@ -298,6 +300,8 @@ export class CanvasBusiness {
     };
   }
   private stopBuild() {
+    if (this.state.architectureRefresh?.phase === "building" && this.checkpoint)
+      this.metrics(this.checkpoint.report);
     clearTimeout(this.timer);
     this.timer = undefined;
     this.request?.abort();
@@ -310,6 +314,7 @@ export class CanvasBusiness {
     if (explicit) this.automatic = false;
     this.state.paused = explicit;
     this.stopBuild();
+    this.state.architectureRefresh = undefined;
     this.profile = undefined;
     this.watch.cancel();
     this.state.enabled = false;
@@ -364,7 +369,16 @@ export class CanvasBusiness {
       const edits = ruleEdits(this.started, revision.files, revision.id);
       this.early = edits?.length ? localChanges(this.started.id, revision.id, edits) : undefined;
     }
-    if (this.running && this.running !== this.started && this.running !== revision) this.stopBuild();
+    if (this.running && this.running !== this.started && this.running !== revision) {
+      const previous = this.running.id;
+      this.stopBuild();
+      if (this.state.atlas?.layers.project?.architecture)
+        this.state.architectureRefresh = {
+          revision: revision.id,
+          phase: "superseded",
+          reason: "源码已保存到 R" + revision.id + "，已取消针对 R" + previous + " 的核对",
+        };
+    }
     this.sync(false);
     this.persist();
   }
@@ -444,7 +458,7 @@ export class CanvasBusiness {
     }
     if (!this.profile || this.request || (this.state.retryBuild && !explicit)) return;
     if (!explicit && this.state.atlas?.layers.project?.architecture) {
-      this.stopBuild();
+      this.refreshArchitecture(rev);
       return;
     }
     const changes = this.watch.state?.round ?? this.watch.state;
@@ -463,16 +477,80 @@ export class CanvasBusiness {
       this.stopBuild();
       return;
     }
-    if (this.timer && !explicit) return;
+    this.scheduleBuild(
+      explicit,
+      explicit && this.state.atlas?.layers.project?.architecture ? "手动核对项目架构" : undefined,
+    );
+  }
+  private refreshArchitecture(rev: Revision) {
+    const base = this.checkpoint;
+    if (!base || base.revision.id === rev.id || this.local?.revision === rev) {
+      this.stopBuild();
+      this.state.architectureRefresh = undefined;
+      return;
+    }
+    const prior = this.state.architectureRefresh;
+    const superseded = prior?.revision === rev.id && prior.phase === "superseded" ? prior.reason + "。 " : "";
+    const stop = (phase: "waiting" | "retained", reason: string) => {
+      this.stopBuild();
+      this.state.architectureRefresh = { revision: rev.id, phase, reason: superseded + reason };
+    };
+    const indexProblem = [rev, base.revision].find((snapshot) =>
+      Object.values(snapshot.indexes ?? {}).some((index) => index?.failed || index?.issues.length),
+    );
+    if (indexProblem) {
+      const indexes = indexProblem.indexes;
+      const cause = indexes?.python?.failed
+        ? "Python 索引不可用"
+        : indexes?.script?.failed
+          ? "JS/TS 索引不可用"
+          : "存在语法问题，调用索引尚不完整";
+      stop("waiting", "R" + indexProblem.id + " · " + cause);
+      return;
+    }
+    // Compare against the architecture in the viewport. The review baseline
+    // can deliberately stay much older, even after the architecture advances.
+    const watch = this.watch.state;
+    let impact =
+      this.watch.baseline === base.revision && watch?.revision === rev.id && watch.index === "ready"
+        ? watch.impact
+        : undefined;
+    if (!impact) {
+      if (
+        this.architectureBaseline?.revision !== base.revision ||
+        this.architectureBaseline.report !== base.report
+      )
+        this.architectureBaseline = new BusinessBaseline(base.revision, base.report);
+      impact = this.architectureBaseline.compare(rev).state.impact;
+    }
+    if (!impact || impact.mode === "wait") {
+      stop("waiting", impact?.reason ?? "等待读取和索引完成");
+      return;
+    }
+    if ((impact.review || impact.mode === "overview") && !impact.patchable) {
+      this.scheduleBuild(false, superseded + (impact.review ?? impact.reason));
+      return;
+    }
+    stop("retained", "本地未发现需要重新核对架构的结构变化，继续审阅源码差异");
+  }
+  private scheduleBuild(explicit: boolean, reason?: string) {
+    if (!this.latest) return;
+    // A fresh save must restart the quiet window for an architecture rebuild.
+    if (this.timer && !explicit && (!reason || this.state.architectureRefresh?.revision === this.latest.id))
+      return;
     clearTimeout(this.timer);
+    this.state.architectureRefresh = reason ? { revision: this.latest.id, phase: "queued", reason } : undefined;
     this.state.busy = explicit ? "正在整理源码依据" : "已保存，等待核对新修订";
     this.emit();
     this.timer = setTimeout(
       () => {
         this.timer = undefined;
-        void this.build(explicit).catch((e) => this.fail(e));
+        void this.build(explicit).catch((error) => {
+          this.state.retryBuild = true;
+          this.fail(error);
+        });
       },
-      explicit ? 0 : this.delay * 2,
+      explicit ? 0 : reason ? Math.max(700, this.delay * 2) : this.delay * 2,
     );
   }
   private async build(explicit: boolean) {
@@ -493,6 +571,12 @@ export class CanvasBusiness {
     if (!selected.length) throw Error("没有可分析的源码。");
     const cancel = (this.request = new AbortController());
     this.running = rev;
+    if (this.state.architectureRefresh) {
+      this.state.architectureRefresh = { ...this.state.architectureRefresh, phase: "building", revision: rev.id };
+      this.state.busy = "正在整理源码依据";
+      this.state.verified = this.state.tasks = 0;
+      this.state.files = this.state.total = undefined;
+    }
     const scope = {
       ...selection.paths,
       group: selection.scope,
@@ -567,6 +651,7 @@ export class CanvasBusiness {
     try {
       this.state.rounds = 0;
       this.state.retries = 0;
+      if (this.state.architectureRefresh) this.emit();
       const result = await run.run(
         profile,
         cancel.signal,
@@ -598,6 +683,7 @@ export class CanvasBusiness {
         return;
       }
       this.state.busy = undefined;
+      this.state.architectureRefresh = undefined;
       publish(report, true);
       if (report.coverage?.analysis?.remainingTasks) {
         this.state.retryBuild = true;

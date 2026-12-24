@@ -746,7 +746,7 @@ test("the canvas keeps task progress and the stop cause outside collapsed detail
   ])
     assert.ok(saved.includes(text), text);
   assert.doesNotMatch(saved, /建图完成|生成中/);
-  assert.match(render({ verified: 12, deferred: 2 }), /建图已停止.*12\/12.*2 个分支/);
+  assert.match(render({ verified: 12, deferred: 2 }), /本轮建图已结束.*12\/12.*2 个分支/);
   assert.match(render({ busy: "正在核对订单", rounds: 2 }), /建图中.*3\/12.*正在核对订单.*建图请求 2 次/);
   assert.match(render({ enabled: false, paused: true, verified: 0, tasks: 0 }), /已手动暂停 AI/);
   assert.match(render({ enabled: false, previousModel: true }), /模型配置已变更/);
@@ -754,6 +754,24 @@ test("the canvas keeps task progress and the stop cause outside collapsed detail
   assert.match(render({ atlas: { revision: 4, layers: {} }, verified: 12 }), /建图完成.*12\/12/);
   assert.match(render({ atlas: { revision: 3, layers: {} }, verified: 12 }), /沿用已有图/);
   assert.match(render({}, { indexing: true }), /索引中/);
+  const queued = render({
+    busy: "等待同一批保存完成",
+    rounds: 8,
+    architectureRefresh: { revision: 55, phase: "queued", reason: "识别到 2 个新入口" },
+  });
+  assert.match(queued, /架构核对排队.*R55.*识别到 2 个新入口/);
+  assert.doesNotMatch(queued, /3\/12|建图请求 8 次/);
+  assert.match(
+    render({
+      busy: "正在核对调用关系",
+      architectureRefresh: { revision: 55, phase: "building", reason: "模块间依赖变化" },
+    }),
+    /正在核对架构.*3\/12.*R55.*模块间依赖变化.*正在核对调用关系/,
+  );
+  assert.match(
+    render({ architectureRefresh: { revision: 55, phase: "waiting", reason: "Python 索引不可用" } }),
+    /架构核对等待.*R55.*Python 索引不可用/,
+  );
   assert.match(
     render({
       deferred: 1,

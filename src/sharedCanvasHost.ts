@@ -28,7 +28,7 @@ export async function startCanvas(runtime: string, root: string) {
   const { stdout } = await run(process.execPath, [runtime, root, "--start"], {
     env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" },
     windowsHide: true,
-    timeout: 120000,
+    timeout: 180000,
     encoding: "utf8",
   });
   return endpoint(stdout.trim());
