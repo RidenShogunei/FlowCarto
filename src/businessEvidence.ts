@@ -17,11 +17,15 @@ type DispatchCandidate = {
   site: string;
   targets: string[];
   conditions: string[];
+  decisionUses?: string[];
   support: string[];
   conflicts: string[];
   partial: boolean;
   producer?: string;
 };
+export const resultUseGuidance =
+  "decisionUses 是调用返回值可能影响的后续判断，conditions 是调用前提。结合源码核对变量改写、放行和中止条件，分别引用调用和后续判断的位置。多个入口共用关键判断时，在图中说明各自的结果。";
+
 export type Packet = {
   unsampled?: string[];
   dependencies?: import("./capabilityDiscovery").Dependency[];
@@ -134,7 +138,13 @@ export class BusinessEvidence {
     for (const port of this.facts.ports) weight(port.source, 79);
   }
   private nearFocus(f: Finding, focus: SourceRef[], owners: Set<string>) {
-    if (focus.some((p) => location(p) === location(f.site) || f.targets.some((t) => location(p) === location(t))))
+    if (
+      focus.some(
+        (p) =>
+          location(p) === location(f.site) ||
+          [...f.targets, ...(f.decisionUses ?? [])].some((t) => location(p) === location(t)),
+      )
+    )
       return true;
     const siteOwner = this.owner(f.site)?.id;
     if (siteOwner && owners.has(siteOwner)) return true;
@@ -165,6 +175,7 @@ export class BusinessEvidence {
       const site = this.id(f.site),
         targets = selected(f.targets);
       if (!refs.has(site) || !targets.length || targets.length !== f.targets.length) return [];
+      const decisionUses = f.decisionUses && selected(f.decisionUses);
       const conditions = selected(f.conditions),
         support = selected(f.support),
         conflicts = selected(f.conflicts);
@@ -175,10 +186,12 @@ export class BusinessEvidence {
           site,
           targets,
           conditions,
+          ...(decisionUses?.length ? { decisionUses } : {}),
           support,
           conflicts,
           partial:
             !!f.partial ||
+            (decisionUses?.length ?? 0) < (f.decisionUses?.length ?? 0) ||
             distinctSites([...f.conditions, ...f.support, ...f.conflicts]).some((r) => !refs.has(this.id(r))),
           producer: f.producer.name,
         },
@@ -276,6 +289,11 @@ export class BusinessEvidence {
     const activeDispatch = legacy ? [] : local ? this.localDispatch(focus) : this.dispatch;
     if (local) for (const f of activeDispatch) for (const target of f.targets) mark(target, 84);
     for (const f of activeDispatch) {
+      if (f.decisionUses?.length) {
+        // Keep a complete witness together even inside long orchestration functions.
+        for (const ref of [f.site, ...f.targets, f.decisionUses[0]]) weight(ref, 360);
+        for (const ref of f.decisionUses.slice(1)) weight(ref, 170);
+      }
       for (const ref of distinctSites([f.site, ...f.targets, ...f.conflicts, ...f.conditions, ...f.support]).slice(
         0,
         18,

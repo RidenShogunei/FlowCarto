@@ -80,6 +80,7 @@ function branchKey(p: Packet, focus: Focus) {
       site: id(c.site),
       targets: c.targets.map(id),
       conditions: c.conditions.map(id),
+      decisionUses: c.decisionUses?.map(id),
       support: c.support.map(id),
       conflicts: c.conflicts.map(id),
     })),

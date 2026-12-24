@@ -24,7 +24,7 @@ export const composeName = /^(?:docker-)?compose(?:\.[\w-]+)*\.ya?ml$/i;
 const digest = (s: string) => createHash("sha256").update(s).digest("hex");
 const unavailable = "可选 Python 分析器不可用，继续使用本地索引";
 // The fingerprint follows the implementation of the evidence producers, independently of the UI release.
-const version = "4.2.0/dispatch-2/pycg-1.0.0/yaml-6.0.3/ts-5.9.3";
+const version = "4.4.0/dispatch-3/beniget-0.5.1/gast-0.7.0/pycg-1.0.0/yaml-6.0.3/ts-5.9.3";
 
 async function configurations(root: string) {
   const configs: Files = {};
@@ -38,7 +38,7 @@ async function configurations(root: string) {
   }
   return configs;
 }
-type Parsed = Pick<EvidenceSnapshot, "findings" | "warnings" | "pycg">;
+type Parsed = Pick<EvidenceSnapshot, "findings" | "warnings" | "pycg" | "resultFlow">;
 const noEngine = (warning: string): Parsed => ({ pycg: false, warnings: [warning], findings: [] });
 
 // Do not try PATH, workspace interpreters or a project venv. Never install on
@@ -145,7 +145,12 @@ export async function analyzeEvidence(
   if (previous?.snapshot === snapshot && !previous.warnings.length) return previous;
   const parsed =
     previous?.pythonKey === pythonKey && previous.pycg && !previous.warnings.length
-      ? { pycg: true, warnings: [], findings: previous.findings.filter((f) => f.producer.name !== "TypeScript") }
+      ? {
+          pycg: true,
+          resultFlow: previous.resultFlow,
+          warnings: [],
+          findings: previous.findings.filter((f) => f.producer.name !== "TypeScript"),
+        }
       : bytes > 8 * 1024 * 1024 || Object.keys(files).length > 400
         ? noEngine("超过后台分析上限，沿用本地索引")
         : await pythonEvidence(analyzer, files, configs, signal).catch(() => noEngine(unavailable));
@@ -185,6 +190,7 @@ export async function analyzeEvidence(
       conflicts: item.conflicts ?? (item.status === "conflict" ? item.targets : []),
     };
     if (
+      (!f.decisionUses || f.decisionUses.every((r) => r.file === f.site.file && valid(r))) &&
       [f.site, ...f.targets, ...f.conditions, ...f.support, ...f.conflicts, ...(f.guards ?? []).flat()].every(
         valid,
       )
@@ -212,7 +218,15 @@ export async function analyzeEvidence(
         reason: unknown ? "只有声明或签名不唯一，未找到可核对的实现体" : "已定位源码实现体",
       });
     }
-  return { snapshot, hashes, pythonKey, pycg: parsed.pycg, findings, warnings: [...warnings, ...parsed.warnings] };
+  return {
+    snapshot,
+    hashes,
+    pythonKey,
+    pycg: parsed.pycg,
+    resultFlow: parsed.resultFlow,
+    findings,
+    warnings: [...warnings, ...parsed.warnings],
+  };
 }
 
 type Job = { rev: Revision; base: Revision; selection: ModelScopeSelection };

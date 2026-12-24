@@ -83,7 +83,11 @@ function Decisions({ report, locate, moduleName, supplement }: Props) {
           <>
             <div className="ev-row">
               <b>{row.status}</b>
-              {row.origin} {link(row.source, moduleName?.(row.source.file) ?? "判断位置")}
+              {row.origin}{" "}
+              {link(
+                row.source,
+                moduleName?.(row.source.file) ?? (row.decisionUses?.length ? "调用位置" : "判断位置"),
+              )}
               {row.explained && <span>图中引用 · {row.explained}</span>}
             </div>
             {row.change && (
@@ -96,6 +100,15 @@ function Decisions({ report, locate, moduleName, supplement }: Props) {
                 {link(t, "候选目标")}
               </div>
             ))}
+            {!!row.decisionUses?.length && (
+              <div className="ev-row">
+                <strong>返回值用于判断</strong>
+                {row.decisionUses.map((r, i) => (
+                  <span key={i}>{link(r, "检查条件")}</span>
+                ))}
+                <small>变量可能在其他分支被改写，请核对实际路径。</small>
+              </div>
+            )}
             {!!row.callers.length && (
               <div className="ev-row">
                 <strong>
@@ -263,6 +276,7 @@ export function EvidencePanel({ report, moduleName, locate, select, supplement }
         </span>
         <small>{base === revision ? "R" + revision : "R" + base + " → R" + revision}</small>
       </button>
+      {report.resultFlow === "partial" && <small>部分变量或路径未能追踪，返回值判断可能不全。</small>}
       {open && (
         <div className="ev-body">
           <div className="ev-row">
@@ -280,6 +294,10 @@ export function EvidencePanel({ report, moduleName, locate, select, supplement }
             )}
             {report.omitted > 0 && <small>另有 {report.omitted} 条未展示</small>}
           </div>
+          {report.resultFlow === "missing" && (
+            <small>未启用返回值追踪。可在 Python 后台安装 beniget 0.5.1 和 gast 0.7.0。</small>
+          )}
+
           {warnings.map((w) => (
             <small key={w}>{w}</small>
           ))}

@@ -12,7 +12,7 @@ import type { SourceRef, ProjectLogicRole, ProjectLogicLink } from "./model";
 import { validatedContinuations } from "./businessResume";
 import type { ModelProgressListener } from "./modelProgress";
 import type { Packet } from "./businessEvidence";
-import { anchorKey, location } from "./businessEvidence";
+import { anchorKey, location, resultUseGuidance } from "./businessEvidence";
 import { projectGraphIssues, logicObject } from "./projectLogic";
 
 export interface BusinessNode {
@@ -111,6 +111,7 @@ export function messagesFor(
         (packet.candidates?.length
           ? "\n针对 candidates 中与本层相关的静态候选，结合源码说明分支条件、不同结果及调用位置。refs 同时写出调用与判断依据。候选不证明执行，证据不足不要推断。"
           : "") +
+        (packet.candidates?.some((c) => c.decisionUses?.length) ? "\n" + resultUseGuidance : "") +
         critical +
         (packet.interactive
           ? "\n交互式画布。总图聚焦 5–8 个核心职责，子图每层 2–5 个关键判断。给出简明中文，不复述上级标题。逐一核对同一条件的并列例外、阈值、失败和兜底结果。仅当存在未解释的新实现依据时填写 inspect。"

@@ -12,7 +12,12 @@ export async function decisionNote(
   profile: ModelProfile,
   signal: AbortSignal,
 ) {
-  const refs = [row.source, ...(row.targets ?? []), ...row.callers.map((c) => c.source)].slice(0, 10);
+  const refs = [
+    row.source,
+    ...(row.decisionUses ?? []),
+    ...(row.targets ?? []),
+    ...row.callers.map((c) => c.source),
+  ].slice(0, 10);
   const lines = new Map<string, string>();
   for (const ref of refs) {
     const content = rev.files[ref.file]?.split(/\r?\n/);

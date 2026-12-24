@@ -276,7 +276,12 @@ def analyze(files, configs):
     if len(results) > 12000:
         warnings.append("调用记录已达上限")
         results.sort(key=lambda r: r["kind"] == "call" and len(r["targets"]) < 2)
-    return dict(pycg=engine, warnings=sorted(set(warnings)), findings=results[:12000])
+    findings = results[:12000]
+    flow = None
+    if engine:
+        from decision_uses import enrich
+        flow = enrich(sources, findings)
+    return dict(pycg=engine, resultFlow=flow, warnings=sorted(set(warnings)), findings=findings)
 
 
 if __name__ == "__main__":

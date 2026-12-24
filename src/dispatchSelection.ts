@@ -40,7 +40,9 @@ function resolvedEdges(links: StructureLink[]) {
   return edges;
 }
 function inScope(f: Finding, allowed: Set<string>) {
-  return [f.site, ...f.targets, ...f.conditions, ...f.support, ...f.conflicts].every((r) => allowed.has(r.file));
+  return [f.site, ...f.targets, ...f.conditions, ...f.support, ...f.conflicts, ...(f.decisionUses ?? [])].every(
+    (r) => allowed.has(r.file),
+  );
 }
 
 function typescript(f: Finding) {
@@ -125,19 +127,41 @@ export function takeDispatch(pool: Finding[], budget: number) {
   const callers = new Set<string>(),
     outcomes = new Set<string>(),
     destinations = new Set<string>();
+  // Two independent callers can use the same result to make different
+  // decisions. Reserve at most a quarter of the budget for these pairs.
+  const first = new Map<string, Finding>();
+  const paired = new Set<string>();
+  const reserve = Math.floor(budget / 4);
+  const callerOf = (f: Finding) => f.site.file + "#" + (f.consumer?.split(":")[0] ?? "");
+  function pick(f: Finding) {
+    picked.add(f);
+    callers.add(callerOf(f));
+    outcomes.add(f.kind + ":" + (f.role ?? "ordinary") + ":" + f.status);
+    for (const target of f.targets) destinations.add(siteRefKey(target));
+  }
+  for (const f of ranked) {
+    if (picked.size + 2 > reserve) break;
+    if (!f.decisionUses?.length || f.targets.length !== 1 || f.partial || f.conflicts.length) continue;
+    const key = siteRefKey(f.targets[0]);
+    if (paired.has(key)) continue;
+    const other = first.get(key);
+    if (!other) first.set(key, f);
+    else if (callerOf(f) !== callerOf(other)) {
+      pick(other);
+      pick(f);
+      paired.add(key);
+    }
+  }
   for (const pass of [0, 1, 2]) {
     for (const f of ranked) {
       if (picked.size >= budget) break;
       if (picked.has(f)) continue;
-      const caller = f.site.file + "#" + (f.consumer?.split(":")[0] ?? "");
+      const caller = callerOf(f);
       const outcome = f.kind + ":" + (f.role ?? "ordinary") + ":" + f.status;
       const targets = f.targets.map(siteRefKey);
       if (pass === 0 && outcomes.has(outcome) && targets.every((t) => destinations.has(t))) continue;
       if (pass === 1 && callers.has(caller)) continue;
-      picked.add(f);
-      callers.add(caller);
-      outcomes.add(outcome);
-      for (const t of targets) destinations.add(t);
+      pick(f);
     }
   }
   return { selected: [...picked], omitted: ranked.filter((f) => !picked.has(f)) };

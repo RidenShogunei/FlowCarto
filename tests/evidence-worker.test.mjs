@@ -353,3 +353,21 @@ test("a second class with the same method never receives the threshold or caller
   assert.equal(rows[1].callers.length, 0);
   assert.equal(rows[1].change, undefined);
 });
+
+test("an indirect result needs a decision explanation, with navigable downstream evidence", () => {
+  const { rev, snap } = gate(2);
+  const f = snap.findings[0];
+  f.role = "condition";
+  f.decisionUses = [ref("app.py", 3)];
+  const seeds = decisionSeeds(rev, snap, rev, snap);
+  const state = { tasks: { overview: { sent, layer: layer("当 n > 0 时放行，否则暂存") } } };
+  const report = reviewDecisions(seeds, state);
+  const indirect = report.rows.find((r) => r.decisionUses);
+  assert.equal(indirect.status, "后续判断待核对");
+  const html = renderToStaticMarkup(
+    createElement(EvidencePanel, { report: { ...view(snap), decisions: report, resultFlow: "partial" } }),
+  );
+  for (const label of ["检查条件", "app.py L3", "部分变量或路径未能追踪"]) assert.ok(html.includes(label), label);
+  state.tasks.overview.layer.nodes[0].evidence.push(ref("app.py", 3));
+  assert.equal(reviewDecisions(seeds, state).rows.find((r) => r.decisionUses).status, "已找到说明");
+});

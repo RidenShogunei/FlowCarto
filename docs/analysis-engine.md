@@ -1,6 +1,14 @@
 # 分析引擎
 
-## 4.3.0 预览范围
+## 4.4.0 预览范围
+
+### 调用结果如何影响后续判断
+
+可选 Python 后台使用 PyCG 定位实现。安装 Beniget 0.5.1 和 gast 0.7.0 后，还会在同一函数内沿赋值和别名查找局部变量的使用位置。例如，先调用规则得到 result，再检查 result.allowed 时，可以同时定位调用、实现和判断。判断发生在调用之后，不能把它当作发起调用的前提。普通调用证据与未确认的候选关系保持分离。
+
+每处调用最多遍历 512 个节点、保留 6 行判断。条件相关性、字段被改写、跨函数参数传播和容器写入仍需人工核对。分析器未安装时保留已有 PyCG 结果，部分文件解析失败或遍历超限时提示覆盖不完整。后台采用独立环境，版本变更后请重新打开工作台。
+
+总览为不同调用方使用同一候选实现作判断的情况预留不超过四分之一的名额，未使用的名额参与常规排序。源码片段、调用前条件和返回值使用位置均受范围和取材预算约束。候选关系不证明运行结果。
 
 ### 关键决策和候选预算
 
@@ -22,7 +30,7 @@
 
 ```powershell
 python -m venv "$HOME\.flowcarto\engines\python-v4"
-& "$HOME\.flowcarto\engines\python-v4\Scripts\python.exe" -I -m pip install pycg==1.0.0 PyYAML==6.0.3
+& "$HOME\.flowcarto\engines\python-v4\Scripts\python.exe" -I -m pip install pycg==1.0.0 PyYAML==6.0.3 beniget==0.5.1 gast==0.7.0
 ```
 
 Linux 和 macOS 使用同一用户目录下的 `bin/python`。安装后重新打开工作台。后台把所选 Python 源码写入临时目录用于静态解析，结束后清理。不调用项目启动命令。Python 源码上限为 400 个文件、合计 8 MiB，单次解析限时 60 秒。Python 文件变动时重新计算选中范围的候选调用图，纯脚本变动可复用相同的 Python 结果。该过程不发起全局模型请求。

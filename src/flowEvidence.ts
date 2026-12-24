@@ -8,6 +8,8 @@ export type Finding = {
   site: SourceRef;
   targets: SourceRef[];
   conditions: SourceRef[];
+  // Downstream tests of a returned value, never preconditions for the call.
+  decisionUses?: SourceRef[];
   support: SourceRef[];
   conflicts: SourceRef[];
   status: "observed" | "candidate" | "unknown" | "conflict";
@@ -24,6 +26,7 @@ export type EvidenceSnapshot = {
   snapshot: string;
   hashes: Record<string, string>;
   pythonKey?: string;
+  resultFlow?: "ready" | "partial" | "missing" | null;
   findings: Finding[];
   pycg: boolean;
   warnings: string[];
@@ -42,6 +45,7 @@ export type EvidenceReport = {
   warnings: string[];
   items: EvidenceItem[];
   pycg: boolean;
+  resultFlow?: EvidenceSnapshot["resultFlow"];
   calls: number;
   omitted: number;
 };
@@ -193,6 +197,7 @@ export function compareEvidence(
     base,
     warnings,
     pycg: now.pycg,
+    resultFlow: now.resultFlow,
     calls: now.findings.filter((f) => f.kind === "call" && f.targets.length).length,
     items: all.slice(0, 100),
     omitted: Math.max(0, all.length - 100),

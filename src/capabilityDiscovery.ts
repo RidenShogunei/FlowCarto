@@ -1,5 +1,5 @@
 import type { BusinessLayer, BusinessNode } from "./businessModel";
-import { digest, location, type Packet } from "./businessEvidence";
+import { digest, location, resultUseGuidance, type Packet } from "./businessEvidence";
 import type { ModuleRelation, ProjectLogicLink } from "./model";
 
 import type { Dependency } from "./dependencyProofs";
@@ -24,6 +24,7 @@ export function architectureMessages(packet: Packet, feedback?: string) {
         '返回 {"kind":"architecture","name":"项目名","purpose":"主要业务","audience":"使用者","nodes":[{"id":"a","role":"module","title":"能力名称","detail":"负责什么、重要条件与产物","files":["F1"],"refs":["F1:20"],"inspect":["F1:25"]}],"edges":[{"from":"a","to":"b","relation":"calls","title":"可选召回","detail":"触发条件与实际传递的内容","refs":["F1:21","F2:30"]}],"paths":[{"title":"业务场景","nodes":["a","b"]}],"assign":{"F1:3":"a"}}。',
         "先按系统能力组织第一屏，优先 4–6 项，最多16项。同一管线中的处理步骤、不同来源的清洗和同类评测归入上级模块。核对服务端实际处理请求和返回用户结果的代码，不要仅按目录名忽略交互入口。覆盖全部可归属的 files，包括没有入口的能力。核对评测、正常运行和共享模块的依赖方向。名称精炼。files 按主要职责分配已读实现文件编号，共用实现只归属一次。每项 refs 逐字引用本轮提供的 1–5 条实际实现行 F编号:行号，排除导入、注释或仅有文档。inspect 用 1–6 个需细化的决策和实现位置。assign 为识别的每个入口指定已有模块 id 或 aux。没有入口则为空对象。",
         "discovery.calls 是本地已核对的调用点和接收点，writes 为写入证据。guidance 只作用户命名和边界偏好，不能替代证据。边的 refs 要有两端真实依据。relation 可为 calls 调用方到被调用方、delivers 产物到使用者、evaluates 评测到被测者、shares 共享或 continues 用户补充后继续的回路（resume:true）。条件写在 detail 中。仅当确有交接才连边，保留异常和等待后继续的场景。",
+        ...(packet.discovery?.alternatives?.some((c) => c.decisionUses?.length) ? [resultUseGuidance] : []),
         ...(packet.discovery?.alternatives?.length
           ? [
               "alternatives 按消费点列出候选实现、装配、条件、反证和返回后过滤。仅引用本包行号，说明哪些路径仍可选、由谁选择、在哪里过滤。不得声称已执行、部署生效、授权转移或旧实现已删除。partial 或 conflicts 非空时明确缺项。",

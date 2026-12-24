@@ -253,3 +253,47 @@ test("different exceptions and decisions get a turn before repeated returns", ()
   assert.ok(x.selected.includes(guard) && x.selected.includes(block));
   assert.equal(x.omitted.length, 16);
 });
+
+test("retain two consumers of a shared result, label later tests separately and honor scope", () => {
+  const files = {
+    "entry.py": "def start(g):\n    v = g.check()\n    if v: return 1",
+    "batch.py": "def run(g):\n    v = g.check()\n    if not v: return 0",
+    "gate.py": "def check(): return True",
+    "helpers.py": "pass\n".repeat(32),
+  };
+  const rev = { id: 10, files };
+  const findings = ["entry.py", "batch.py"].map((file) =>
+    pycg(ref(file, 2), [ref("gate.py")], {
+      role: "condition",
+      decisionUses: [ref(file, 3)],
+      consumer: file + ":check",
+    }),
+  );
+  const noise = Array.from({ length: 28 }, (_, i) =>
+    pycg(ref("helpers.py", i + 1), [ref("helpers.py", i + 2)], {
+      role: "condition",
+      conditions: [ref("helpers.py", i + 1)],
+      assembled: true,
+    }),
+  );
+  const all = [...noise, ...findings];
+  const first = selectDispatch(Object.keys(files), all, []);
+  assert.equal(first.selected.length, 16);
+  assert.deepEqual(first.selected, selectDispatch(Object.keys(files), [...all].reverse(), []).selected);
+  assert.ok(findings.every((f) => first.selected.includes(f)));
+  evidenceByRevision.set(rev, { findings: all });
+  const reader = new BusinessEvidence(rev, Object.keys(files), true);
+  const p = reader.packet();
+  const rows = p.discovery.alternatives.filter((c) => c.decisionUses);
+  assert.equal(rows.length, 2);
+  for (const c of rows) {
+    assert.equal(c.conditions.length, 0);
+    assert.equal(p.lines.get(c.site).line, 2);
+    assert.equal(p.lines.get(c.decisionUses[0]).line, 3);
+    assert.equal(p.lines.get(c.decisionUses[0]).file, p.lines.get(c.site).file);
+  }
+  assert.deepEqual(p.dependencies, []);
+  assert.ok(reader.packet([ref("entry.py", 3)]).candidates.some((c) => c.decisionUses?.length));
+  const excluded = { ...findings[0], decisionUses: [ref("excluded.py")] };
+  assert.equal(dispatchPool(Object.keys(files), [excluded], []).length, 0);
+});

@@ -25,6 +25,7 @@ type Decision = {
   entries?: SourceRef[];
   origin: string;
   targets?: SourceRef[];
+  decisionUses?: SourceRef[];
   change?: string;
   omitted?: boolean;
   prior?: SourceRef;
@@ -197,7 +198,7 @@ export function decisionSeeds(
   function candidate(f: Finding, over: boolean) {
     if (f.kind === "call" && !f.role && !f.assembled && f.targets.length === 1) return;
     const target = f.targets.length === 1 && ruleByTarget.get(location(f.targets[0]));
-    if (target && f.kind === "call") {
+    if (target && f.kind === "call" && !f.decisionUses?.length) {
       if (over) target.omitted = true;
       return;
     }
@@ -206,7 +207,8 @@ export function decisionSeeds(
       key: identity(f.site.file, title, f.site.line, f.site.column, f.kind, f.targets, f.signature),
       title,
       source: f.site,
-      origin: f.producer.name + " · 静态候选",
+      origin: f.decisionUses?.length ? "返回值参与后续判断 · 静态候选" : f.producer.name + " · 静态候选",
+      decisionUses: f.decisionUses,
       targets: f.targets,
       callers: [],
       omitted: over,
@@ -299,11 +301,13 @@ export function reviewDecisions(
           : undefined,
     }));
     const missing = row.callers.some((c) => !byLine.get(location(c.source))?.some((m) => m.detail));
+    const missingUse = row.decisionUses?.some((r) => !byLine.get(location(r))?.some((m) => m.detail));
     const present = row.targets?.every((t) => pairs.has(JSON.stringify([point, location(t)]))) ?? sent.has(point);
     const previously = row.prior && old.byLine.get(location(row.prior))?.some((m) => m.detail);
     function coverage() {
       if (stale) return "原图依据待更新";
       if (!state?.tasks.overview) return "尚未建图";
+      if (match && missingUse) return "后续判断待核对";
       if (match) return missing ? "部分调用未说明" : "已找到说明";
       if (matches.length) return "已引用，待核对";
       if (previously) return "原图有说明，本轮待核对";
@@ -318,7 +322,15 @@ export function reviewDecisions(
     return { ...current, callers: linked, status, explained: match?.text };
   });
   const rank = (row: Decision) =>
-    row.change ? 0 : row.status === "已找到说明" ? 4 : row.callers.length > 1 ? 1 : row.omitted ? 2 : 3;
+    row.change
+      ? 0
+      : row.status === "已找到说明"
+        ? 4
+        : row.decisionUses?.length || row.callers.length > 1
+          ? 1
+          : row.omitted
+            ? 2
+            : 3;
   rows.sort(
     (a, b) => rank(a) - rank(b) || a.source.file.localeCompare(b.source.file) || a.source.line - b.source.line,
   );
