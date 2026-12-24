@@ -158,7 +158,7 @@ function Source({
   );
 }
 
-function App() {
+function App({ visible }: { visible: boolean }) {
   const [state, set] = useState<CanvasUpdate>({ serial: -1 });
   const [status, report] = useState("正在连接");
   const [stopped, stop] = useState(false);
@@ -196,7 +196,7 @@ function App() {
     }
   };
   useEffect(() => {
-    if (business || settings) return;
+    if (!visible || business || settings) return;
     const escape = (e: KeyboardEvent) => {
       if (e.key === "Escape" && !e.defaultPrevented) back();
     };
@@ -206,7 +206,7 @@ function App() {
   useEffect(() => {
     let live = true,
       serial = -1;
-    if (stopped) return;
+    if (stopped || !visible) return;
     async function poll() {
       while (live) {
         try {
@@ -233,7 +233,7 @@ function App() {
     return () => {
       live = false;
     };
-  }, [stopped]);
+  }, [stopped, visible]);
   const data = state.snapshot;
   const graph = useMemo(() => data && canvasLayer(data, folder, query, page), [data, folder, query, page]);
   if (stopped) return <div className="fc-wait">已停止监听。请关闭当前页面后重新打开 FlowCarto。</div>;
@@ -329,7 +329,9 @@ function App() {
         )}
       </header>
       {state.indexError && <div role="alert">{state.indexError}</div>}
-      {settings && <CanvasSettings token={token} project={data.project} close={() => configure(false)} />}
+      {visible && settings && (
+        <CanvasSettings token={token} project={data.project} close={() => configure(false)} />
+      )}
       {state.business && (
         <section className="fc-pane" hidden={!business}>
           {state.error && <div role="alert">{state.error}</div>}
@@ -337,7 +339,7 @@ function App() {
             view={state.business}
             snapshot={data}
             api={api}
-            active={business && !settings}
+            active={visible && business && !settings}
             modelLabel={state.modelLabel}
             jump={(file, line) => {
               switchMode("source");
@@ -494,8 +496,37 @@ function App() {
   );
 }
 
+function CanvasSurface() {
+  const [mainVisible, showShortcut] = useState(false);
+  const sidebar = editor && document.body.dataset.surface === "sidebar" ? editor : undefined;
+  useEffect(() => {
+    if (!sidebar) return;
+    const receive = (event: MessageEvent) => {
+      if (event.data?.type === "mainCanvasVisible") showShortcut(event.data.visible === true);
+    };
+    window.addEventListener("message", receive);
+    sidebar.postMessage({ type: "sidebarReady" });
+    return () => window.removeEventListener("message", receive);
+  }, [sidebar]);
+  return (
+    <>
+      {mainVisible && sidebar && (
+        <section className="fc-shortcut" aria-label="FlowCarto 项目画布">
+          <p>项目画布已在主区展开</p>
+          <button className="fc-stop" onClick={() => sidebar.postMessage({ type: "openCanvas" })}>
+            聚焦画布
+          </button>
+        </section>
+      )}
+      <div hidden={mainVisible}>
+        <App visible={!mainVisible} />
+      </div>
+    </>
+  );
+}
+
 createRoot(document.getElementById("root")!).render(
   <DesignChannel.Provider value={canvasChannel(token ?? "")}>
-    <App />
+    <CanvasSurface />
   </DesignChannel.Provider>,
 );

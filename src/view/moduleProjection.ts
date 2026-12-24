@@ -52,7 +52,7 @@ export function moduleProjection(layer: LogicLayer, design: Design, changes?: Bu
     wires: number[] = [];
   const displayed = new Map<string, number>();
   for (const m of modules) {
-    if (m.parent !== context || (m.id === "unassigned" && !m.files.length)) continue;
+    if (m.parent !== context || m.id === "unassigned") continue;
     const members = modules.filter((x) => focus(x.id) === m.id),
       children = members.filter((x) => x.parent === m.id);
     const refs = sourceIds.flatMap((id, i) => (id && focus(id) === m.id ? [i] : []));
@@ -207,7 +207,12 @@ export function moduleProjection(layer: LogicLayer, design: Design, changes?: Bu
       ? [{ title: p.title, sequence }]
       : [];
   });
-  const unplaced = changes?.items.filter((c) => !items.some((list) => list.includes(c)) && !c.direct.length) ?? [];
+  const unplaced =
+    changes?.items.filter(
+      (c) =>
+        !items.some((list) => list.includes(c)) &&
+        (!c.direct.length || assignments.get(c.file)?.includes("unassigned")),
+    ) ?? [];
   return {
     layer: { ...layer, nodes, edges },
     items,

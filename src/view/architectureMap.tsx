@@ -219,6 +219,7 @@ export function ArchitectureMap({ Plot, ...props }: PlotProps & { Plot: Componen
           {context ? index.get(context)?.title : "项目架构"} <small>{graph.nodes.length} 个节点</small>
         </strong>
       )}
+      {full && graph.edges.some((edge) => edge.relation === "evaluates") && <small>评测关系用虚线箭头</small>}
       {!!paths.length && (
         <select value={pathIds ? path : ""} aria-label="点亮业务路径" onChange={(e) => highlight(e.target.value)}>
           <option value="">全部业务路径</option>

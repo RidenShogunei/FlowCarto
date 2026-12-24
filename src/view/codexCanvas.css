@@ -2,6 +2,19 @@ body {
   font-family: "Segoe UI", "Microsoft YaHei UI", sans-serif;
   overflow: hidden;
 }
+.fc-shortcut {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 12px;
+  color: var(--muted);
+  background: var(--paper);
+  border-bottom: 1px solid var(--rule);
+}
+.fc-shortcut p {
+  margin: 0;
+}
 .fc {
   height: 100dvh;
   --pad: clamp(10px, 2vw, 24px);

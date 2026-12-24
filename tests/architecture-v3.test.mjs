@@ -200,6 +200,10 @@ test("direct calls supply context for uncovered files without silently accepting
   assert.ok([...draft.hints.get("a.py")][0].includes("检索能力"));
   assert.equal(draft.index.get("unassigned").files.length, 2);
   assert.equal(draft.layer.edges.length, 0);
+  assert.deepEqual(
+    draft.layer.nodes.map((n) => n.title),
+    ["检索能力"],
+  );
 });
 test("a connected eight-module architecture fits a short desktop without miniature text", () => {
   const nodes = Array.from({ length: 8 }, (_, i) => ({ id: String(i), title: "业务模块 " + i, evidence: [] }));
@@ -241,8 +245,12 @@ test("both hosts render the same architecture with direct navigation, without ma
         onWire: noop,
         onContext: noop,
         partial: false,
+        changeSummary: () => "调整参数阈值",
       }),
     );
+    assert.match(html, /class="pl-meaning" data-fact="false">核对业务定义<\/span>/);
+    assert.match(html, /本轮改动 · 调整参数阈值/);
+    assert.match(html, /评测关系/);
     assert.match(html, /检索评测/);
     assert.match(html, /对照评测/);
     assert.match(html, /训练/);

@@ -306,7 +306,9 @@ export function BusinessCanvas({
       {view.previousModel && <span>已保留业务图和分析进度 · 新配置为 {modelLabel}</span>}
       {atlas && (
         <span>
-          {atlas.partial ? "部分业务图" : "业务图"} R{atlas.revision} · 当前 R{snapshot.revision}
+          {layer?.architecture ? "架构依据" : "业务图"} R{view.localBase ?? atlas.revision}
+          {atlas.partial && "（部分覆盖）"}
+          {(view.localBase ?? atlas.revision) !== snapshot.revision && " · 当前源码 R" + snapshot.revision}
         </span>
       )}
       {enabled ? (

@@ -119,8 +119,15 @@ test("the sidebar opens the same shared viewer in the main editor group and keep
   const sharedAssets = /dist\/canvas\/viewer\.js/;
   assert.match(sidebar.webview.html, sharedAssets);
   assert.match(sidebar.webview.html, /data-surface="sidebar"/);
+  await sidebar.webview.send({ type: "sidebarReady" });
+  assert.deepEqual(sidebar.webview.posted.at(-1), { type: "mainCanvasVisible", visible: false });
   await sidebar.webview.send({ type: "openCanvas" });
   const [main] = editor.panels;
+  assert.deepEqual(sidebar.webview.posted.at(-1), { type: "mainCanvasVisible", visible: true });
+  await main.setVisible(false);
+  assert.deepEqual(sidebar.webview.posted.at(-1), { type: "mainCanvasVisible", visible: false });
+  await main.setVisible(true, false);
+  assert.deepEqual(sidebar.webview.posted.at(-1), { type: "mainCanvasVisible", visible: true });
   assert.match(main.webview.html, sharedAssets);
   assert.match(main.webview.html, /data-surface="editor"/);
   assert.match(main.webview.html, /data-workbench-theme="paper"/);
@@ -134,6 +141,7 @@ test("the sidebar opens the same shared viewer in the main editor group and keep
   assert.deepEqual(sidebar.webview.posted.at(-1), { type: "workbenchTheme", theme: "paper" });
   await main.webview.send({ type: "workbenchTheme", theme: "titanium" });
   main.dispose();
+  assert.deepEqual(sidebar.webview.posted.at(-1), { type: "mainCanvasVisible", visible: false });
   await editor.command("logicWorkbench.open");
   assert.match(editor.panels.at(-1).webview.html, /data-workbench-theme="titanium"/);
   await editor.command("logicWorkbench.editorTools");

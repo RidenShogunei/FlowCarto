@@ -551,6 +551,7 @@ function ExpandedPlot({
                 changed = !!review?.count || impact || hasChange(n),
                 chosen = focus === p.id;
               const summary = changeSummary?.(n);
+              const useChangeSummary = !!summary && !layer.architecture;
               const matched = highlighted && n.scenes?.includes(highlighted);
               const neighbor = related(p.id);
               const muted = reviewing
@@ -618,7 +619,7 @@ function ExpandedPlot({
                       (review?.text
                         ? review.text + (review.todo ? " · " + review.todo + " 待处理" : "") + "\n"
                         : "") +
-                      (summary ? summary + "\n" : "") +
+                      (summary ? "本轮改动 · " + summary + "\n" : "") +
                       n.rule
                     }
                     aria-pressed={chosen}
@@ -654,8 +655,8 @@ function ExpandedPlot({
                     </span>
                     <strong>{n.title}</strong>
                     {layer.business ? (
-                      <span className="pl-meaning" data-fact={!!summary}>
-                        {summary || n.rule || "细节待核对"}
+                      <span className="pl-meaning" data-fact={useChangeSummary}>
+                        {(useChangeSummary ? summary : n.rule) || "细节待核对"}
                       </span>
                     ) : machine ? (
                       <span className="pl-unit-info">

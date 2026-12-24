@@ -13,7 +13,7 @@ export function sharedAvailable(context: vscode.ExtensionContext) {
   return vscode.workspace.isTrusted && !!context.extensionPath && existsSync(script(context));
 }
 
-type CanvasAction = { type: "openCanvas" } | { type: "workbenchTheme"; theme: unknown };
+type CanvasAction = { type: "openCanvas" | "sidebarReady" } | { type: "workbenchTheme"; theme: unknown };
 type Request = {
   id: number;
   type: "canvasRequest" | "canvasAbort";
@@ -56,7 +56,7 @@ export class CanvasBridge {
   }
   async receive(m: Request | CanvasAction) {
     if (this.disposed || !m) return;
-    if (m.type === "openCanvas" || (m.type === "workbenchTheme" && "theme" in m)) {
+    if (m.type === "openCanvas" || m.type === "sidebarReady" || (m.type === "workbenchTheme" && "theme" in m)) {
       if (this.allowed()) await this.action?.(m);
       return;
     }
@@ -115,6 +115,7 @@ type CanvasOptions = {
   surface: "sidebar" | "editor";
   settings?: boolean;
   current: () => boolean;
+  onDidChangeVisibility?: vscode.Event<void>;
 };
 const themeKey = "flowcarto.canvasTheme";
 
@@ -138,8 +139,9 @@ function renderShared(
 }
 
 export class SharedCanvases {
-  private panels = new Map<string, vscode.WebviewPanel>();
+  private panels = new Map<string, { view: vscode.WebviewPanel; attached: boolean }>();
   private pending = new Map<string, Promise<URL>>();
+  private sidebars = new Map<string, vscode.Webview>();
   private views = new Set<vscode.Webview>();
   private theme: Theme;
   constructor(private context: vscode.ExtensionContext) {
@@ -161,8 +163,18 @@ export class SharedCanvases {
       !!vscode.workspace.workspaceFolders?.some((f) => f.uri.toString() === folder.uri.toString())
     );
   }
+  private async syncSidebar(key: string) {
+    const view = this.sidebars.get(key);
+    const panel = this.panels.get(key);
+    if (view)
+      await view.postMessage({
+        type: "mainCanvasVisible",
+        visible: panel?.attached === true && panel.view.visible,
+      });
+  }
   async attach(folder: vscode.WorkspaceFolder, webview: vscode.Webview, options: CanvasOptions) {
     const { current, surface } = options;
+    const key = folder.uri.toString();
     if (!this.allowed(folder)) return;
     const url = await this.connect(folder);
     if (!this.allowed(folder) || !current()) return;
@@ -172,7 +184,10 @@ export class SharedCanvases {
       () => this.allowed(folder) && current(),
       async (message) => {
         try {
-          if (message.type === "openCanvas" && surface === "sidebar") await this.open(folder);
+          if (surface === "sidebar") {
+            if (message.type === "sidebarReady") await this.syncSidebar(key);
+            if (message.type === "openCanvas") await this.open(folder);
+          }
           if (message.type === "workbenchTheme" && isTheme(message.theme)) {
             this.theme = message.theme;
             for (const view of this.views)
@@ -185,17 +200,21 @@ export class SharedCanvases {
       },
     );
     this.views.add(webview);
+    if (surface === "sidebar") this.sidebars.set(key, webview);
+    const visibility = options.onDidChangeVisibility?.(() => void this.syncSidebar(key));
     renderShared(this.context, webview, options, this.theme);
     return {
       dispose: () => {
+        visibility?.dispose();
         bridge.dispose();
         this.views.delete(webview);
+        if (this.sidebars.get(key) === webview) this.sidebars.delete(key);
       },
     };
   }
   async open(folder: vscode.WorkspaceFolder, settings = false) {
     const key = folder.uri.toString();
-    const old = this.panels.get(key);
+    const old = this.panels.get(key)?.view;
     if (old) {
       old.reveal(undefined, false);
       if (settings) await old.webview.postMessage({ type: "canvasSettings" });
@@ -207,24 +226,32 @@ export class SharedCanvases {
       vscode.ViewColumn.Active,
       { retainContextWhenHidden: true },
     );
-    this.panels.set(key, panel);
+    const entry = { view: panel, attached: false };
+    this.panels.set(key, entry);
     let bridge: vscode.Disposable | undefined;
+    const visibility = panel.onDidChangeViewState(() => {
+      if (bridge) void this.syncSidebar(key);
+    });
     panel.onDidDispose(() => {
+      visibility.dispose();
       bridge?.dispose();
       this.panels.delete(key);
+      void this.syncSidebar(key);
     });
     try {
       bridge = await this.attach(folder, panel.webview, {
         surface: "editor",
         settings,
-        current: () => this.panels.get(key) === panel,
+        current: () => this.panels.get(key) === entry,
       });
+      entry.attached = !!bridge;
+      if (bridge) await this.syncSidebar(key);
     } catch (e) {
       panel.dispose();
       throw e;
     }
   }
   dispose() {
-    for (const panel of this.panels.values()) panel.dispose();
+    for (const { view } of this.panels.values()) view.dispose();
   }
 }

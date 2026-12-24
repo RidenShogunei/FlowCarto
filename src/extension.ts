@@ -920,6 +920,7 @@ export async function activate(context: vscode.ExtensionContext) {
     try {
       const connection = await shared.attach(folder, view.webview, {
         surface: "sidebar",
+        onDidChangeVisibility: view.onDidChangeVisibility,
         current: () => sharedView === view && generation === sideGeneration,
       });
       if (generation === sideGeneration) sharedSide = connection;
