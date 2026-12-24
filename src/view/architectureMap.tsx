@@ -1,4 +1,5 @@
 import { MapOverview } from "./mapOverview";
+import { LayerContext } from "./layerContext";
 import { MapPath } from "./mapPath";
 import { MapReview } from "./mapReview";
 import { mapData, isUnread, type ReviewStart } from "./mapData";
@@ -144,16 +145,22 @@ export function ArchitectureMap({ Plot, ...props }: PlotProps & { Plot: Componen
   };
   const { review, camera } = props;
   const data = mapData(model, changed, props.childLayer);
-  const [detailed, detail] = useState(false);
+  const [detailed, setDetailed] = useState(!!camera.detailed);
+  const detail = (next: boolean) => {
+    camera.detailed = next;
+    setDetailed(next);
+  };
   const [page, setPage] = useState(camera.moduleId);
   const [selected, setSelected] = useState(camera.moduleId);
-  const [queue, reviewFrom] = useState<ReviewStart>();
-  const [inspecting, inspect] = useState<string>();
+  const [queue, reviewFrom] = useState<ReviewStart | undefined>(camera.inspection?.queue);
+  const [inspecting, inspect] = useState<string | undefined>(camera.inspection?.moduleId);
   const full = detailed || !!picked || !review || !data.modules.length;
   const module = data.modules.find((m) => m.id === (inspecting ?? page));
   const reviewing = queue && (!inspecting || !module);
   const onModule = (id?: string) => {
     camera.moduleId = id;
+    camera.inspection = undefined;
+    camera.step = undefined;
     setPage(id);
     open(undefined);
     if (id) {
@@ -177,15 +184,18 @@ export function ArchitectureMap({ Plot, ...props }: PlotProps & { Plot: Componen
     open(undefined);
   };
   const back = () => {
-    if (inspecting && module) inspect(undefined);
+    camera.inspection = undefined;
+    if (picked) choose(undefined);
+    else if (inspecting && module) inspect(undefined);
     else if (queue) {
       inspect(undefined);
       reviewFrom(undefined);
     } else if (detailed) detail(false);
-    else onModule();
+    else if (module) onModule();
+    else if (context) go(index.get(context)?.parent);
   };
   useEffect(() => {
-    if (!(module || queue || detailed) || panel || picked || props.selected) return;
+    if (!(module || queue || detailed || context || picked) || panel || props.selected) return;
     const keydown = (e: KeyboardEvent) => {
       if (
         e.key !== "Escape" ||
@@ -212,8 +222,12 @@ export function ArchitectureMap({ Plot, ...props }: PlotProps & { Plot: Componen
   };
   const tools = (
     <>
-      {context && <button onClick={() => go(index.get(context)?.parent)}>‹ 返回上层</button>}
-      {full && review && !!data.modules.length && <button onClick={top}>← 架构总览</button>}
+      {full && (context || detailed || picked) && (
+        <button className="am-primary" title="返回上一级（Esc）" onClick={back}>
+          ← 返回上一级
+        </button>
+      )}
+      {full && review && !!data.modules.length && <button onClick={top}>架构总览</button>}
       {full && (
         <strong>
           {context ? index.get(context)?.title : "项目架构"} <small>{graph.nodes.length} 个节点</small>
@@ -253,26 +267,27 @@ export function ArchitectureMap({ Plot, ...props }: PlotProps & { Plot: Componen
       {!full && review && (
         <>
           <div className="am-head am-top">
+            {(module || queue || context) && (
+              <button className="am-primary" title="返回上一级（Esc）" onClick={back}>
+                ← {reviewing ? (module ? "返回业务逻辑" : "返回总览") : inspecting ? "返回审阅" : "返回上一级"}
+              </button>
+            )}
             <button className="am-home" onClick={top}>
               架构总览
             </button>
+            {context && <span>›　{index.get(context)?.title}</span>}
+            {inspecting && module && <button onClick={back}>›　改动审阅</button>}
             {module && <span>›　{module.title}</span>}
             {reviewing && <b>›　改动审阅</b>}
             {!module && !queue && tools}
             <div className="am-spacer" />
             {!module && !queue && <button onClick={() => detail(true)}>完整连线</button>}
-            {reviewing ? (
-              <button className="am-primary" onClick={back}>
-                ← 返回{module ? "业务逻辑" : "总览"}
+            {!reviewing && !!changed.length && (
+              <button onClick={() => onReview(module?.items.length ? { moduleId: module.id } : {})}>
+                {module?.items.length
+                  ? "审阅本模块　" + module.items.length
+                  : "审阅改动　" + changed.filter((c) => !isUnread(review, c)).length + " / " + changed.length}
               </button>
-            ) : (
-              !!changed.length && (
-                <button onClick={() => onReview(module?.items.length ? { moduleId: module.id } : {})}>
-                  {module?.items.length
-                    ? "审阅本模块　" + module.items.length
-                    : "审阅改动　" + changed.filter((c) => !isUnread(review, c)).length + " / " + changed.length}
-                </button>
-              )
             )}
           </div>
           {review.error && !reviewing && <small role="alert">{review.error}</small>}
@@ -467,6 +482,14 @@ export function ArchitectureMap({ Plot, ...props }: PlotProps & { Plot: Componen
           )}
           {module ? (
             <div className="am-stage" hidden={!!reviewing}>
+              <LayerContext
+                shell={{ layer: graph, index: module.position, path: "project" }}
+                select={(index) => {
+                  if (index === undefined) return back();
+                  const peer = data.modules.find((m) => m.position === index);
+                  if (peer) (inspecting ? inspect : onModule)(peer.id);
+                }}
+              />
               <MapPath
                 key={module.id}
                 current={module}
@@ -474,7 +497,10 @@ export function ArchitectureMap({ Plot, ...props }: PlotProps & { Plot: Componen
                 data={data}
                 review={review}
                 onReview={onReview}
-                onBack={back}
+                initialStep={camera.step?.moduleId === module.id ? camera.step.id : undefined}
+                onStep={(id) => {
+                  camera.step = id ? { moduleId: module.id, id } : undefined;
+                }}
                 onWire={onWire}
                 onModule={inspecting ? inspect : onModule}
                 locateFile={locateFile}
@@ -484,7 +510,10 @@ export function ArchitectureMap({ Plot, ...props }: PlotProps & { Plot: Componen
                         if (index.get(module.id)?.group) {
                           top();
                           go(module.id);
-                        } else props.onNode(sources[module.position][0]);
+                        } else {
+                          camera.inspection = queue && inspecting ? { queue, moduleId: inspecting } : undefined;
+                          props.onNode(sources[module.position][0]);
+                        }
                       }
                     : undefined
                 }

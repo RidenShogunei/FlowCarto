@@ -29,11 +29,17 @@ test(
     await writeFile(join(project, ".env"), "DEMO=true");
     const script = join(temp, "plugins/flowcarto/skills/flowcarto/scripts/canvas.cjs");
     const failNextScan = join(temp, "fail-next-scan");
+    const emptyListing = join(temp, "empty-listing");
     const preload = join(temp, "inject-scan-error.cjs");
     await writeFile(
       preload,
       `const fs = require("node:fs");
        const fsp = require("node:fs/promises");
+       const readdir = fsp.readdir;
+       fsp.readdir = async function (root, ...args) {
+         if(root===${JSON.stringify(project)} && fs.existsSync(${JSON.stringify(emptyListing)})) return [];
+         return readdir.call(this,root,...args);
+       };
        const realpath = fsp.realpath;
        fsp.realpath = async function (path, ...args) {
          if (path === ${JSON.stringify(project)} && fs.existsSync(${JSON.stringify(failNextScan)})) {
@@ -135,6 +141,25 @@ test(
     assert.equal(interrupted.snapshot.revision, start.revision);
     const recovered = await untilUpdate((update) => !update.error);
     assert.equal(recovered.snapshot.revision, start.revision);
+    // A transient empty folder listing while the files still exist must
+    // never become a synthetic project-wide deletion, even on manual retry.
+    const op = (action) => request("/business/" + action, { method: "POST" });
+    await writeFile(emptyListing, "");
+    await op("rescan");
+    const held = await untilUpdate((update) => !!update.error && typeof update.rescan === "number");
+    assert.match(held.error, /未读到原有源码/);
+    assert.deepEqual(held.snapshot, start);
+    await new Promise((resolve) => setTimeout(resolve, 1100));
+    await op("review");
+    const repeated = await untilUpdate(
+      (update) => !!update.error && typeof update.rescan === "number" && update.rescan > held.rescan,
+    );
+    assert.equal(repeated.business.enabled, false);
+    assert.equal(repeated.snapshot.revision, start.revision);
+    assert.equal(repeated.business.retryBuild, undefined);
+    await rm(emptyListing);
+    await op("rescan");
+    assert.equal((await untilUpdate((update) => !update.error)).snapshot.revision, start.revision);
     await writeFile(src, current);
     const modified = await next();
     assert.equal(entry(modified).change, "修改");

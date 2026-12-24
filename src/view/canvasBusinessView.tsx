@@ -2,11 +2,12 @@ import { ImpactNotes } from "./impactNotes";
 import { signalAt } from "./changeScope";
 import { EvidencePanel } from "./evidencePanel";
 import { useReview } from "./useReview";
+import { moduleProjection } from "./moduleProjection";
 import { useDesign } from "./designBridge";
 import { editor } from "./canvasTransport";
 import { useCanvasOutline } from "./canvasSidebar";
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
-import type { BusinessView, CanvasSnapshot, FileText } from "../canvasProtocol";
+import type { BusinessView, CanvasUpdate, CanvasSnapshot, FileText } from "../canvasProtocol";
 import type { BusinessChange } from "../businessChanges";
 import type { LogicAction, LogicAtlas, LogicLayer } from "../projectLogic";
 import type { SourceRef } from "../model";
@@ -219,7 +220,9 @@ export function BusinessCanvas({
   jump,
   active,
   modelLabel,
+  rescan,
 }: {
+  rescan?: CanvasUpdate["rescan"];
   home?: Ref<(moduleId?: string) => void>;
   modelLabel?: string;
   view: BusinessView;
@@ -246,32 +249,40 @@ export function BusinessCanvas({
   const { design, control } = useDesign(raw?.layers.project);
   useCanvasOutline(snapshot, atlas, design, view.localBase);
   const [visit, revisit] = useState(0);
-  useImperativeHandle(
-    home,
-    () => (moduleId) => {
-      go([]);
-      show(undefined);
-      const camera = cameras.current.get("project");
-      if (camera) {
-        camera.scenario = camera.group = camera.route = undefined;
-        camera.moduleId = moduleId;
-      }
-      // A new navigation intent also leaves nested groups and an open review.
-      revisit((n) => n + 1);
-    },
-    [],
-  );
+  function overview(moduleId?: string) {
+    go([]);
+    show(undefined);
+    const camera = cameras.current.get("project");
+    if (camera) {
+      camera.scenario = camera.group = camera.route = undefined;
+      camera.moduleId = moduleId;
+      camera.inspection = camera.step = camera.detailed = undefined;
+    }
+    // A new navigation intent also leaves nested groups and an open review.
+    revisit((n) => n + 1);
+  }
+  useImperativeHandle(home, () => overview, []);
   const steps = atlas ? trail(atlas, names) : [];
   const path = steps.at(-1)?.path ?? "project";
   const layer = atlas?.layers[path];
+  const up = () => {
+    show(undefined);
+    go(names.slice(0, Math.max(0, steps.length - 2)));
+  };
   const back = () => {
     if (panel) show(undefined);
-    else go(names.slice(0, Math.max(0, steps.length - 2)));
+    else if (steps.length > 1) up();
   };
   useEffect(() => {
     if (!active) return;
     const listener = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !e.defaultPrevented && !document.querySelector("dialog[open]")) back();
+      if (
+        e.key === "Escape" &&
+        !e.defaultPrevented &&
+        !document.querySelector("dialog[open],.pl-theme[open]") &&
+        !(e.target as HTMLElement)?.closest?.("input,textarea,select,[contenteditable=true]")
+      )
+        back();
     };
     window.addEventListener("keydown", listener);
     return () => window.removeEventListener("keydown", listener);
@@ -294,40 +305,63 @@ export function BusinessCanvas({
   const progress = reviewing?.progress;
   const shownProgress = allChanges ? changes?.progress : progress;
   const reading = reviewing?.status === "reading" || reviewing?.status === "waiting";
-  const build = canvasBuildState(view, snapshot);
+  const scanning = rescan === "reading";
+  const build = scanning
+    ? { title: "正在重新扫描源码", reason: "核对磁盘文件，保留现有业务图和改动", tone: "active" as const }
+    : canvasBuildState(view, snapshot);
   const queued = view.architectureRefresh?.phase === "queued";
+  const waiting = scanning || !!view.sourceIssue;
+  const retry =
+    !waiting &&
+    !busy &&
+    !snapshot.indexing &&
+    !view.previousModel &&
+    (view.retryBuild || (enabled && view.verified < view.tasks));
   const strip = (
     <AnalysisStatus
       state={build}
-      verified={queued ? 0 : view.verified}
-      tasks={queued ? 0 : view.tasks}
+      verified={queued || waiting ? 0 : view.verified}
+      tasks={queued || waiting ? 0 : view.tasks}
       label={snapshot.indexing && !busy && !view.tasks ? "本地索引" : "建图任务"}
       changes={full}
     >
-      {!queued && view.total !== undefined && (
-        <span>
-          已读 {view.files}/{view.total} 个文件
-        </span>
+      {scanning ? null : waiting ? (
+        <button className="fc-primary" onClick={() => void action("rescan")}>
+          重新扫描源码
+        </button>
+      ) : retry ? (
+        <button
+          className="fc-primary"
+          title="先重新读取磁盘，沿用仍有效的建图结果"
+          onClick={() => void action(enabled ? "review" : "enable")}
+        >
+          {enabled ? "重新扫描并重试" : "恢复 AI 并重试"}
+        </button>
+      ) : (
+        !queued && (
+          <>
+            {view.total !== undefined && (
+              <span>
+                已读 {view.files}/{view.total} 个文件
+              </span>
+            )}
+            <span>建图请求 {view.rounds} 次</span>
+            {!!view.retries && <span>已重试 {view.retries} 次</span>}
+          </>
+        )
       )}
-      {!queued && <span>建图请求 {view.rounds} 次</span>}
-      {!queued && !!view.retries && <span>已重试 {view.retries} 次</span>}
+      {waiting && typeof rescan === "number" && <span>已重扫 {new Date(rescan).toLocaleTimeString()}</span>}
       {view.evidenceReport?.pending && <span>正在核对调用与条件</span>}
     </AnalysisStatus>
   );
   const alert =
     problem ||
-    (view.error !== build.reason && view.error) ||
+    (!waiting && !view.retryBuild && view.error !== build.reason && view.error) ||
     view.cacheError ||
     (reviewing?.status === "failed" ? "改动解读未完成，仍可查看源码差异" : undefined);
-  const enable = (
+  const enable = !waiting && !retry && !busy && (
     <button className="fc-primary" onClick={() => void action("enable")}>
-      {view.previousModel
-        ? "沿用原图并启用新模型"
-        : view.retryBuild
-          ? "恢复并重试未完成建图"
-          : atlas
-            ? "恢复智能更新"
-            : "启用 AI 业务图"}
+      {view.previousModel ? "沿用原图并启用新模型" : atlas ? "恢复智能更新" : "启用 AI 业务图"}
     </button>
   );
   const status = (
@@ -338,7 +372,7 @@ export function BusinessCanvas({
           {allChanges && full?.round ? "累计 " : ""}AI 已解读改动 {shownProgress.done}/{shownProgress.total}
         </span>
       )}
-      {enabled && reviewing?.status === "failed" && (
+      {enabled && !waiting && reviewing?.status === "failed" && (
         <button onClick={() => void action("retry")}>重试未完成项</button>
       )}
       {view.previousModel && <span>已保留业务图和分析进度 · 新配置为 {modelLabel}</span>}
@@ -379,16 +413,11 @@ export function BusinessCanvas({
           )}
           {progress?.lastBatch && <ReviewDetails time={progress.lastBatch} />}
           {view.localBase !== undefined && <span>本地规则已更新 · 沿用 R{view.localBase} 结构</span>}
-          {enabled && (
+          {enabled && !waiting && (
             <>
-              {" "}
-              {atlas && !busy && (
-                <button className={view.retryBuild ? "fc-primary" : ""} onClick={() => void action("review")}>
-                  {view.retryBuild
-                    ? "重试未完成建图"
-                    : atlas.layers.project?.architecture
-                      ? "重新核对"
-                      : "升级为架构图"}
+              {atlas && !busy && !retry && (
+                <button onClick={() => void action("review")}>
+                  {atlas.layers.project?.architecture ? "重新核对" : "升级为架构图"}
                 </button>
               )}
               {atlas && !busy && !!view.deferred && (
@@ -501,29 +530,73 @@ export function BusinessCanvas({
       : [];
   const weight = (r: SourceRef) => (linked.some((i) => touchesChange(r, i)) ? 1 : 0);
   const refs = [...(selected?.evidence ?? wire?.evidence ?? [])].sort((a, b) => weight(b) - weight(a));
-  const select = (i: number) => {
-    const node = layer.nodes[i];
-    if (atlas.layers[path + "/" + i]) {
-      go([...locate(atlas, path), node]);
+  const project = cameras.current.get("project")!;
+  const parent = steps.at(-2)?.path;
+  const at = Number(path.split("/").at(-1));
+  const upper = parent && atlas.layers[parent];
+  // The visible group can rename or reorder modules. Resolve its indices back
+  // to atlas indices before following a sibling into its implementation.
+  const projected =
+    parent === "project" && upper && upper.architecture && design
+      ? moduleProjection(upper, design, changes, project.group)
+      : undefined;
+  const position = projected?.sources.findIndex((indices) => indices.includes(at)) ?? -1;
+  const shell =
+    parent && upper
+      ? { path: parent, layer: position >= 0 ? projected!.layer : upper, index: position >= 0 ? position : at }
+      : undefined;
+  const select = (i: number, from = path) => {
+    const node = atlas.layers[from].nodes[i];
+    const ancestors = locate(atlas, from);
+    if (atlas.layers[from + "/" + i]) {
+      go([...ancestors, node]);
       show(undefined);
-    } else show({ kind: "node", node });
+    } else {
+      go(ancestors);
+      show({ kind: "node", node });
+    }
+  };
+  const sibling = (i?: number) => {
+    if (i === undefined || !shell) return up();
+    const node = shell.layer.nodes[i];
+    const source = position >= 0 ? projected!.sources[i][0] : i;
+    const id = node.capability?.key;
+    if (shell.layer.architecture && id && shell.path === "project") {
+      // A return should open the sibling's steps, not the previous module.
+      if (project.inspection) project.inspection.moduleId = id;
+      else if (!project.detailed) project.moduleId = id;
+      project.step = undefined;
+      if (source === undefined || projected?.index.get(id)?.group || !atlas.layers["project/" + source]) {
+        project.detailed = false;
+        if (!project.inspection) project.moduleId = id;
+        up();
+        return;
+      }
+    }
+    if (source !== undefined) select(source, shell.path);
   };
   const summary = path === "project" ? atlas.overview?.purpose : layer.title;
   return (
     <>
       {strip}
       <div className="fc-location">
-        <nav>
+        <nav aria-label="业务层级">
+          {steps.length > 1 && (
+            <button className="fc-up" title="返回上一级（Esc）" onClick={up}>
+              ← 返回上一级
+            </button>
+          )}
           {steps.map((step, i) => (
             <button
               key={step.path}
               onClick={() => {
+                if (!i) return overview();
                 go(names.slice(0, i));
                 show(undefined);
               }}
             >
               {i ? " / " : ""}
-              {step.title}
+              {i === 0 && steps.length > 1 && atlas.layers.project.architecture ? "架构总览" : step.title}
             </button>
           ))}
         </nav>
@@ -546,7 +619,11 @@ export function BusinessCanvas({
         <button
           title="从当前源码开始新一轮，已有改动仍可在累计中查看"
           disabled={
-            !reviewing?.items.length || reviewing.index !== "ready" || reviewing.incomplete || snapshot.indexing
+            waiting ||
+            !reviewing?.items.length ||
+            reviewing.index !== "ready" ||
+            reviewing.incomplete ||
+            snapshot.indexing
           }
           onClick={() => void action("round/" + snapshot.revision)}
         >
@@ -586,7 +663,8 @@ export function BusinessCanvas({
           layer={layer}
           selected={selected?.id ?? (panel?.kind === "wire" ? panel.id : undefined)}
           childrenAt={(i) => !!atlas.layers[path + "/" + i]}
-          onContext={() => {}}
+          shell={shell}
+          onContext={sibling}
           hasChange={(n) =>
             "id" in n
               ? !!marks[layer.nodes.indexOf(n)]?.direct.length
@@ -614,7 +692,7 @@ export function BusinessCanvas({
                 ? "有改动"
                 : m?.linked[0] && signalAt(n, m.linked[0])?.label;
           }}
-          onNode={select}
+          onNode={(i) => select(i)}
           onWire={(i) => show({ kind: "wire", id: wireKey(layer, layer.edges[i]) })}
         />
         {panel && (
@@ -630,7 +708,7 @@ export function BusinessCanvas({
                       : "业务规则"}
               </strong>
               <button aria-label="关闭详情" onClick={() => show(undefined)}>
-                ×
+                ← 关闭详情
               </button>
             </div>
             <div className="fc-details" key={JSON.stringify([panel, path, atlas.generation])}>

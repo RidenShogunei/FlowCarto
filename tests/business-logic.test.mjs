@@ -1435,6 +1435,77 @@ test("an unanswered batch is bounded and retry in Codex never rebuilds or resend
   assert.deepEqual(ids[0], ids[3]);
 });
 
+test("a source outage neither opens a provider nor pauses an enabled map, and recovery keeps its checkpoint", async (t) => {
+  const { profile, requests } = await provider(t, [overview, rules]);
+  let connects = 0,
+    saved;
+  const make = () =>
+    new CanvasBusiness(
+      () => {},
+      () => {
+        connects++;
+        return profile;
+      },
+      5,
+      (data) => (saved = structuredClone(data)),
+    );
+  const c = make();
+  t.after(() => c.pause());
+  c.update(ready(0, {}));
+  c.enable();
+  assert.equal(connects, 0);
+  assert.match(c.view.sourceIssue, /未找到/);
+  assert.equal(c.view.error, undefined);
+  c.update(ready(1, revision.files));
+  c.enable();
+  await until(() => !!c.view.atlas && !c.view.busy);
+  assert.equal(requests.length, 2);
+  const base = ready(1, revision.files);
+  const old = { ...saved, retryBuild: "没有可分析的源码。" };
+  c.update(ready(2, { "README.md": "empty" }));
+  c.enable("review");
+  assert.ok(c.view.enabled && c.view.atlas && c.view.sourceIssue);
+  assert.equal(c.view.retryBuild, false);
+  assert.equal(connects, 1);
+  c.update(ready(3, revision.files));
+  assert.equal(c.view.sourceIssue, undefined);
+  const restored = make();
+  t.after(() => restored.pause());
+  restored.restored(old, base, base, Date.now());
+  assert.equal(restored.view.retryBuild, false);
+  assert.equal(restored.view.error, undefined);
+  await wait(50);
+  assert.equal(requests.length, 2);
+});
+
+test("a missing implementation gets one wider scoped packet, checked against its own lines and reusable", async (t) => {
+  const { profile, requests } = await provider(t, [overview, { missing: "还需要库存扣减实现" }, rules]);
+  const files = {
+    "order.ts": source + "\n".repeat(25) + "export function reserve() {\n  return stock - 1;\n}",
+    "other.ts": "export function unrelated() {}",
+  };
+  const rev = ready(1, files);
+  const make = (prev) => new BusinessRun(rev, ["order.ts"], "one", { projectFiles: 2, files: 1 }, prev, 1);
+  const run = (r) =>
+    r.run(
+      profile,
+      new AbortController().signal,
+      () => {},
+      () => {},
+      undefined,
+      0,
+    );
+  const first = await run(make());
+  assert.equal(requests.length, 3);
+  assert.doesNotMatch(requests[1].messages[1].content, /reserve/);
+  assert.match(requests[2].messages[1].content, /reserve/);
+  assert.doesNotMatch(requests[2].messages[1].content, /hidden-test-value|unrelated/);
+  assert.equal(first.report.coverage.analysis.remainingTasks, 0);
+  make().restore(first.report.business);
+  await run(make(first.report.business));
+  assert.equal(requests.length, 3);
+});
+
 test("retrying a disconnected Codex overview requests a fresh repair and resumes a single verified child", async (t) => {
   const broken = { ...overview, edges: [edge("request", "guard", 2)] };
   const { profile, requests } = await provider(t, [broken, broken, broken, overview, rules]);

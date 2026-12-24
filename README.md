@@ -1,6 +1,6 @@
 # FlowCarto · 业务逻辑地图
 
-**开源内测版 · 4.5.6 预览**　[下载 3.0.1 内测包](https://github.com/RidenShogunei/FlowCarto/releases/tag/v3.0.1-beta.1) · [反馈问题](https://github.com/RidenShogunei/FlowCarto/issues/new/choose) · [使用指南](docs/guide.md) · [MIT](LICENSE)
+**开源内测版 · 4.5.7 预览**　[下载 3.0.1 内测包](https://github.com/RidenShogunei/FlowCarto/releases/tag/v3.0.1-beta.1) · [反馈问题](https://github.com/RidenShogunei/FlowCarto/issues/new/choose) · [使用指南](docs/guide.md) · [MIT](LICENSE)
 
 ![FlowCarto · 这次改动，影响哪条业务规则？](media/cover.jpg)
 
@@ -10,15 +10,17 @@ FlowCarto 用一张可编辑的架构图展示项目能力和协作关系。选�
 
 支持 Python、JavaScript 和 TypeScript。VS Code、Cursor 与 Codex 共用项目画布。同一台电脑、同一系统用户打开相同的本地项目根目录，即可接着查看已生成的业务图。编辑器需要信任该工作区。已有 Codex 业务图可直接恢复。旧版编辑器的历史记录在「编辑器工具」中查看。
 
+打开模块或下钻步骤时，上方保留上层节点和相邻分支，下方阅读流程与源码。点击上层节点或「返回上一级」回到上层，按 Esc 先关详情再逐层返回。建图中断时可以在停止原因旁重新扫描并重试。
+
 ## 安装
 
-4.5.6 预览版能追踪 Python 调用结果存入局部变量后参与的判断。安装[可选分析器](docs/analysis-engine.md)后，在「实现路径 → 关键决策」核对调用位置、候选实现和后续条件。
+4.5.7 预览版能追踪 Python 调用结果存入局部变量后参与的判断。安装[可选分析器](docs/analysis-engine.md)后，在「实现路径 → 关键决策」核对调用位置、候选实现和后续条件。
 
 主画布打开后，VS Code 和 Cursor 的侧栏可以搜索业务模块、源码文件和函数。点击模块，在主区对照业务步骤和对应的代码行。点击「展开流程图」追踪交接条件。需要逐条检查差异时，选择「审阅本模块」。
 
 在「实现路径」里展开同一处调用，核对哪些实现仍能选择、条件在哪里、返回数据是否还会被本地筛选。三端共用同一套逻辑。[可选 Python 后台环境与限制](docs/analysis-engine.md)。
 
-本分支请[从源码构建](#从源码构建)，生成 `business-logic-workbench-4.5.6.vsix` 和 `dist/flowcarto-codex-4.5.6.zip`。下表保留已发布的 3.0.1 内测包。
+本分支请[从源码构建](#从源码构建)，生成 `business-logic-workbench-4.5.7.vsix` 和 `dist/flowcarto-codex-4.5.7.zip`。下表保留已发布的 3.0.1 内测包。
 
 Codex、VS Code 和 Cursor 共用架构画布。下钻检查改动后，返回总图可看每个模块还有多少处未读。点「下一条未读」逐条核对，再次修改的地方会重新亮起。架构定义保存在本机，支持导入和导出。
 

@@ -379,6 +379,10 @@ body {
   color: var(--accent);
   padding: 4px 6px;
 }
+.fc-business-status > button.fc-primary {
+  color: white;
+  background: var(--brand, #404ac7);
+}
 .fc-business-status > button:first-of-type {
   margin-left: auto;
 }
@@ -496,6 +500,41 @@ body {
   margin: 10px 0;
 }
 @media (max-width: 590px) {
+  .fc header strong {
+    display: none;
+  }
+  .fc header .fc-model {
+    margin-left: auto;
+  }
+  .fc .fc-round .fc-overview {
+    display: flex;
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  .fc .fc-overview span {
+    display: none;
+  }
+  .fc .fc-round {
+    gap: 2px;
+  }
+  .fc .fc-location {
+    padding: 0;
+  }
+  .fc .fc-location nav {
+    padding: 0;
+  }
+  .fc .fc-location .fc-business-status {
+    gap: 2px 7px;
+  }
+  .fc .fc-pane .fc-body:has(.mp) {
+    min-height: 405px;
+  }
+  .fc .analysis-status {
+    gap: 3px 9px;
+  }
+  .fc .analysis-status .fc-primary {
+    padding: 6px 9px;
+  }
   .fc-switch {
     order: 4;
     width: 100%;
@@ -656,4 +695,49 @@ body {
   cursor: pointer;
   color: var(--muted);
   margin: 8px 0;
+}
+
+.fc nav button.fc-up,
+.fc aside .fc-head button[aria-label="关闭详情"] {
+  background: var(--brand, #404ac7);
+  color: white;
+  padding: 7px 12px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.fc nav button.fc-up:hover,
+.fc aside .fc-head button[aria-label="关闭详情"]:hover {
+  background: var(--accent);
+}
+.fc .pl-context {
+  container: branch / inline-size;
+  --brand: var(--accent);
+}
+.fc .pl-context .pl-shell-title {
+  background: var(--accent-well);
+  border-color: var(--brand);
+  color: var(--ink);
+}
+.fc .pl-context small {
+  font-size: 11px;
+}
+.fc .pl-context button,
+.fc .pl-context .pl-choices {
+  min-height: 36px;
+}
+@container branch (max-width: 720px) {
+  .fc .pl-context button,
+  .fc .pl-context .pl-choices {
+    flex-direction: column;
+    gap: 2px;
+    padding: 4px 3px;
+    justify-content: center;
+  }
+  .fc .pl-context button :is(b, span) {
+    max-width: 100%;
+  }
+  .fc .pl-context .pl-icon {
+    display: none;
+  }
 }

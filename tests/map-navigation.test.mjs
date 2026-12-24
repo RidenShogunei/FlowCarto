@@ -9,6 +9,7 @@ const bundle = await build({
   stdin: {
     contents: `
 export {CanvasSidebar, canvasOutline} from "./src/view/canvasSidebar";
+export {LayerContext} from "./src/view/layerContext";
 export {MapOverview} from "./src/view/mapOverview";
 export {MapReview} from "./src/view/mapReview";
 export {MapPath} from "./src/view/mapPath";
@@ -86,6 +87,21 @@ test("overview keeps module, branch and gap evidence distinct and preserves orig
   assert.match(html, /2 个主模块/);
   assert.match(html, /2 未读/);
   assert.match(html, /待定位改动/);
+});
+test("the parent and its actual upstream and downstream stay visible during drill-down", () => {
+  const { layer } = fixture();
+  const render = (index) =>
+    renderToStaticMarkup(
+      createElement(instance.exports.LayerContext, { shell: { path: "project", index, layer } }),
+    );
+  assert.match(render(0), /上层节点.*下单.*下游.*发货/);
+  assert.match(render(1), /上游.*下单.*上层节点.*发货/);
+  assert.doesNotMatch(render(0), /推断分支|重试|上游/);
+  layer.nodes.push({ title: "归档" });
+  assert.doesNotMatch(render(3), /同层|下游|上游/);
+  layer.edges.push({ from: 0, to: 3 }, { from: 0, to: 3 }, { from: 3, to: 0, resume: true });
+  assert.match(render(0), /切换下游节点.*发货.*归档/);
+  assert.doesNotMatch(render(0), /上游|下游 · 3/);
 });
 test("one-sided paths only show real peers and preserve the module entry", () => {
   const p = fixture();

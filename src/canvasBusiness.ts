@@ -7,7 +7,7 @@ import { businessAtlas } from "./businessAtlas";
 import { BusinessWatch } from "./businessWatch";
 import { BusinessBaseline } from "./businessChanges";
 import { selectedFiles } from "./agentSources";
-import { recordIndex, emptyStructure } from "./liveArchitecture";
+import { recordIndex, emptyStructure, sourceLanguage } from "./liveArchitecture";
 import { setCliWorkspaceTrust } from "./codexCli";
 import type { ModelProfile } from "./modelCompletion";
 import type { ModelReport } from "./model";
@@ -60,6 +60,13 @@ function snapshot({ id, createdAt, files, inventory }: Revision) {
   return { id, createdAt, files, inventory };
 }
 const selection = { scope: "all" as const, paths: { include: [], exclude: [] } };
+function sourceIssue(rev: Revision) {
+  const unavailable = new Set(rev.inventory?.unavailable);
+  if (Object.keys(rev.files).some((file) => sourceLanguage(file) && !unavailable.has(file))) return;
+  return unavailable.size || rev.inventory?.byteLimitReached
+    ? "源码暂时不可读或超出快照限制。请检查文件权限和大小后重新扫描。"
+    : "未找到可读取的 Python、JavaScript 或 TypeScript 源码。请检查项目目录和 Git 忽略规则。";
+}
 // Keep the first verified map for comparison, even after a newer map replaces
 // the displayed one. Source reads always belong to the displayed map's revision.
 export class CanvasBusiness {
@@ -164,14 +171,23 @@ export class CanvasBusiness {
     this.depth = data.depth;
     this.draft = data.draft ?? data.report.business;
     this.draftRevision = base;
+    // Older builds persisted a transient empty scan as a model failure.
+    const analysis = data.report.coverage?.analysis;
+    const retry =
+      data.retryBuild === "没有可分析的源码。"
+        ? analysis?.remainingTasks
+          ? (analysis.gaps[0]?.reason ?? "源码已恢复，可继续未完成的建图任务。")
+          : undefined
+        : data.retryBuild;
     this.state = {
       enabled: false,
       rounds: 0,
       verified: 0,
       tasks: 0,
       restored: true,
-      retryBuild: !!data.retryBuild,
-      error: data.retryBuild,
+      retryBuild: !!retry,
+      error: retry,
+      sourceIssue: sourceIssue(current),
       imported: data.imported,
       cachedAt: time,
       atlas,
@@ -222,7 +238,7 @@ export class CanvasBusiness {
         undefined;
     this.draftRevision = undefined;
     this.depth = 1;
-    this.state = { enabled: false, rounds: 0, verified: 0, tasks: 0 };
+    this.state = { enabled: false, rounds: 0, verified: 0, tasks: 0, sourceIssue: this.state.sourceIssue };
     this.emit({});
   }
   private refreshNotes() {
@@ -241,13 +257,19 @@ export class CanvasBusiness {
     await this.evidenceQueue?.supplement(revision, key, profile);
   }
   retryNotes() {
-    if (!this.profile || !this.latest || this.watch.state?.status !== "failed") return;
+    if (this.state.sourceIssue || !this.profile || !this.latest || this.watch.state?.status !== "failed") return;
     this.watch.sync(this.latest, selection, this.profile);
     this.emit();
   }
   startRound(id: number) {
     const current = this.latest;
-    if (!current || current.id !== id || this.watch.state?.incomplete || this.watch.state?.index !== "ready")
+    if (
+      this.state.sourceIssue ||
+      !current ||
+      current.id !== id ||
+      this.watch.state?.incomplete ||
+      this.watch.state?.index !== "ready"
+    )
       return;
     this.watch.startRound(current);
     this.evidenceQueue?.schedule(current, selection, this.watch.roundSource ?? this.watch.baseline);
@@ -257,7 +279,7 @@ export class CanvasBusiness {
   }
   setFullSource(enabled: boolean) {
     this.watch.setFullSource(enabled);
-    if (this.latest) this.watch.sync(this.latest, selection, this.profile);
+    if (this.latest && !this.state.sourceIssue) this.watch.sync(this.latest, selection, this.profile);
     this.emit();
   }
   private metrics(report: ModelReport) {
@@ -336,6 +358,7 @@ export class CanvasBusiness {
     this.emit();
   }
   enable(expand?: "next" | "all" | "review") {
+    if (!this.latest || this.state.sourceIssue) return this.emit();
     if (this.state.enabled && this.request) return;
     try {
       this.profile = this.connect();
@@ -367,6 +390,12 @@ export class CanvasBusiness {
   }
   update(revision: Revision) {
     this.latest = revision;
+    this.state.sourceIssue = sourceIssue(revision);
+    if (this.state.sourceIssue) {
+      this.stopBuild();
+      this.state.architectureRefresh = undefined;
+      this.watch.cancel();
+    }
     this.evidenceQueue?.schedule(revision, selection, this.watch.roundSource ?? this.watch.baseline);
     if (this.started && !this.initial) {
       const edits = ruleEdits(this.started, revision.files, revision.id);
@@ -390,7 +419,7 @@ export class CanvasBusiness {
       rev = this.latest;
     if (!initial || !rev) return false;
     const { revision: base, report } = initial;
-    this.watch.sync(rev, selection, this.profile);
+    this.watch.sync(rev, selection, this.state.sourceIssue ? undefined : this.profile);
     // The comparison origin can precede a user-requested upgrade. Keep the newer
     // architecture on screen even when the old rule set matches again.
     if (this.checkpoint?.report.business?.tasks.overview?.layer?.architecture && this.checkpoint.revision !== base)
@@ -459,7 +488,7 @@ export class CanvasBusiness {
       this.draft = this.initial.report.business;
       this.draftRevision = this.initial.revision;
     }
-    if (!this.profile || this.request || (this.state.retryBuild && !explicit)) return;
+    if (this.state.sourceIssue || !this.profile || this.request || (this.state.retryBuild && !explicit)) return;
     if (!explicit && this.state.atlas?.layers.project?.architecture) {
       this.refreshArchitecture(rev);
       return;
@@ -571,7 +600,13 @@ export class CanvasBusiness {
         ? base
         : requested;
     const selected = [...selectedFiles(rev, selection.scope, selection.paths)];
-    if (!selected.length) throw Error("没有可分析的源码。");
+    if (!selected.length) {
+      this.stopBuild();
+      this.state.architectureRefresh = undefined;
+      this.state.sourceIssue = sourceIssue(rev) ?? "当前范围没有可读取的源码。请检查项目目录后重新扫描。";
+      this.emit();
+      return;
+    }
     const cancel = (this.request = new AbortController());
     this.running = rev;
     if (this.state.architectureRefresh) {

@@ -30,7 +30,7 @@ type Request = {
   body?: string;
 };
 const routes =
-  /^\/(?:updates\?since=-?\d+|(?:file|evidence)\?[^#\r\n]+|settings|design|reviews|stop|business\/(?:retry|clear|review|next|all|enable|pause|source\/(?:full|filtered)|round\/\d+|decision\/\d+\/[a-f0-9]+))$/;
+  /^\/(?:updates\?since=-?\d+|(?:file|evidence)\?[^#\r\n]+|settings|design|reviews|stop|business\/(?:retry|rescan|clear|review|next|all|enable|pause|source\/(?:full|filtered)|round\/\d+|decision\/\d+\/[a-f0-9]+))$/;
 
 export async function startCanvas(runtime: string, root: string) {
   const { stdout } = await run(process.execPath, [runtime, root, "--start"], {

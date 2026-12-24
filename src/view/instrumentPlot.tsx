@@ -15,6 +15,8 @@ import "./reviewNodes.css";
 import { applyDesign } from "../designRules";
 import { capabilities } from "./moduleProjection";
 import { ArchitectureMap } from "./architectureMap";
+import { LayerContext, portId, type Housing } from "./layerContext";
+export type { Housing } from "./layerContext";
 import { RouteOverview } from "./routeOverview";
 
 export type Camera = {
@@ -27,13 +29,14 @@ export type Camera = {
   route?: string;
   group?: string;
   moduleId?: string;
+  detailed?: boolean;
+  step?: { moduleId: string; id: string };
+  inspection?: { queue: import("./mapData").ReviewStart; moduleId: string };
   scenario?: string;
 };
 export const nameKey = (node: LogicAction) => node.id ?? node.title;
 export const wireKey = (layer: LogicLayer, e: LogicWire) =>
   JSON.stringify([nameKey(layer.nodes[e.from]), nameKey(layer.nodes[e.to]), e.label, e.kind, e.resume]);
-export type Housing = { layer: LogicLayer; index: number; path: string };
-const portId = (path: string) => "part-" + path.replaceAll("/", "-");
 const two = (i: number) => String(i + 1).padStart(2, "0");
 const roles = { entry: "入口", responsibility: "核心职责", outcome: "结果" };
 let moving: ReturnType<Document["startViewTransition"]> | undefined;
@@ -53,62 +56,6 @@ export function transition(change: () => void) {
   void next.finished.finally(() => {
     if (moving === next) moving = undefined;
   });
-}
-
-function Context({ shell, select }: { shell: Housing; select: (index?: number) => void }) {
-  const { layer, index, path } = shell;
-  const before = layer.edges.filter((e) => !e.resume && e.to === index).map((e) => e.from);
-  const after = layer.edges
-    .filter((e) => !e.resume && e.from === index)
-    .map((e) => e.to)
-    .filter((i) => !before.includes(i));
-  const local = layer.nodes[index].addition === "local";
-  const adjacent = before.length + after.length === 0;
-  const item = (i: number, label: string) =>
-    i == null || !layer.nodes[i] ? (
-      <span />
-    ) : (
-      <button
-        type="button"
-        style={{ viewTransitionName: portId(path + "/" + i) }}
-        title={layer.nodes[i].title}
-        onClick={() => select(i)}
-      >
-        <small>{!local && layer.nodes[index].addition ? "关联" : label}</small>
-        <span>{layer.nodes[i].title}</span>
-      </button>
-    );
-  const group = (ids: number[], label: string) =>
-    ids.length ? (
-      <div className="pl-module-peers">
-        {ids.map((i) => (
-          <div key={i}>{item(i, label)}</div>
-        ))}
-      </div>
-    ) : (
-      <span />
-    );
-  return (
-    <div className="pl-context">
-      {local
-        ? group(before, "调用方")
-        : item(
-            adjacent ? index - 1 : before[0],
-            adjacent ? "同层" : before.length > 1 ? "上游 · " + before.length : "上游",
-          )}
-      <button type="button" className="pl-shell-title" onClick={() => select()} title="收起当前模块">
-        <Icon name="box" />
-        <b>{layer.nodes[index].title}</b>
-        <Icon name="return" size={14} />
-      </button>
-      {local
-        ? group(after, "调用目标")
-        : item(
-            adjacent ? index + 1 : after[0],
-            adjacent ? "同层" : after.length > 1 ? "下游 · " + after.length : "下游",
-          )}
-    </div>
-  );
 }
 
 export type PlotProps = Parameters<typeof ExpandedPlot>[0];
@@ -427,7 +374,7 @@ function ExpandedPlot({
       data-condensed={drawing.condensed || undefined}
       style={shell ? { viewTransitionName: portId(path) } : undefined}
     >
-      {shell && <Context shell={shell} select={onContext} />}
+      {shell && <LayerContext shell={shell} select={onContext} />}
       <div
         className="pl-scroll"
         ref={box}

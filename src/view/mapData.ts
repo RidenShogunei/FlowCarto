@@ -44,7 +44,8 @@ export type MapPathProps = Shared & {
   onReview: (start: ReviewStart) => void;
   onWire: (index: number) => void;
   onDrill?: () => void;
-  onBack: () => void;
+  initialStep?: string;
+  onStep?: (id?: string) => void;
 };
 export const changeTitle = (c: BusinessChange) => c.explanation?.title || c.fact?.summary || c.headline;
 export const changeLine = (c: BusinessChange) => c.after?.line ?? c.before?.line ?? 1;

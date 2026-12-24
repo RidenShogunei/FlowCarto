@@ -211,6 +211,7 @@ export class BusinessEvidence {
     ancestors: SourceRef[] = [],
     compact?: Packet,
     legacy: boolean | "2.9.0" | "2.9.1" = false,
+    supplement?: { files: string[]; refs: SourceRef[] },
   ): Packet {
     const local = focus.length > 0;
     const decisions: { call: string; definition: string }[] = [];
@@ -272,6 +273,30 @@ export class BusinessEvidence {
       }
       for (const p of focus) neighbors(p, 60);
       for (const p of ancestors.slice(-8)) weight(p, 88);
+      if (supplement) {
+        // A missing implementation may be behind a wrapper or live in a
+        // different file of the same module. Re-rank within the existing
+        // file allowlist and input budget. No inferred edges are created.
+        for (const ref of supplement.refs.slice(0, 12)) mark(ref, 94);
+        const nearby = new Set([...focus, ...supplement.refs].map((p) => p.file));
+        for (const p of focus) {
+          const key = location(this.owner(p)?.source ?? p);
+          for (const next of [...(this.calls.get(key) ?? []), ...(this.callers.get(key) ?? [])].slice(0, 8)) {
+            nearby.add(next.file);
+            neighbors(next, 84);
+          }
+        }
+        for (const file of [...new Set([...supplement.files, ...nearby])]) {
+          const lines = this.content.get(file);
+          if (!lines) continue;
+          for (let i = 0; i < lines.length; i++) {
+            if (!definition.test(lines[i].trim())) continue;
+            // Keep signatures and their short bodies together where possible.
+            for (let j = i; j < Math.min(i + 5, lines.length); j++)
+              weight({ file, line: j + 1 }, j === i ? 102 : 80);
+          }
+        }
+      }
     } else {
       // Forward from the actual receiver. Include the owner of every observed effect,
       // and its callers, even when a route has no statically resolved edge.

@@ -29,6 +29,16 @@ export function sourceLanguage(file: string) {
   if (isScript(file)) return /\.[cm]?tsx?$/.test(file) ? "TypeScript" : "JavaScript";
 }
 
+export function indexInputsDisappeared(previous: Files, files: Files) {
+  const source = Object.keys(previous).filter(sourceLanguage);
+  if (source.length && !Object.keys(files).some(sourceLanguage)) return source;
+  const hasDocuments = (file: string) =>
+    isProjectMetadata(file) && !/(?:^|\/)(tsconfig|jsconfig)\.json$/i.test(file);
+  if (!Object.keys(files).some((file) => sourceLanguage(file) || hasDocuments(file)))
+    return Object.keys(previous).filter(hasDocuments);
+  return [];
+}
+
 function relevant(kind: IndexKind, file: string) {
   return kind === "python"
     ? file.endsWith(".py")

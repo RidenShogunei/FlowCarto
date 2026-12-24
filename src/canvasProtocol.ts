@@ -28,6 +28,7 @@ export type BusinessView = {
   evidenceReport?: import("./flowEvidence").EvidenceReport;
   fullSource?: boolean;
   retryBuild?: boolean;
+  sourceIssue?: string;
   architectureRefresh?: {
     revision: number;
     phase: "waiting" | "queued" | "building" | "retained" | "superseded";
@@ -56,6 +57,7 @@ export type BusinessView = {
   retries?: number;
 };
 export type CanvasUpdate = {
+  rescan?: "reading" | number;
   polling?: boolean;
   indexError?: string;
   modelLabel?: string;

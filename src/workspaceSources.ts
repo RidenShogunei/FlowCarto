@@ -37,7 +37,7 @@ export function pythonSources(files: Files) {
 }
 
 export async function scanSources(root: string, includeMetadata = false) {
-  const { files, inventory, notice } = await captureProjectSnapshot(root, undefined, new Map());
+  const { files, inventory, notice, excludedPaths } = await captureProjectSnapshot(root, undefined, new Map());
   const supported = (file: string) =>
     file.endsWith(".py") || isScript(file) || (includeMetadata && isProjectMetadata(file));
   return {
@@ -45,6 +45,7 @@ export async function scanSources(root: string, includeMetadata = false) {
     inventory,
     unavailable: inventory.unavailable.filter(supported),
     gitIndexed: inventory.gitFiltered,
+    excludedPaths,
     notice,
   };
 }

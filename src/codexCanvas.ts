@@ -16,12 +16,13 @@ import type { ModelProfile } from "./modelCompletion";
 import { CanvasBusiness, canvasRevision } from "./canvasBusiness";
 import { CanvasIndex } from "./canvasIndex";
 import { localChanges, projectRules, ruleEdits } from "./canvasRules";
-import { isScript, isProjectMetadata, scanSources } from "./workspaceSources";
+import { indexInputsDisappeared } from "./liveArchitecture";
+import { isScript, isProjectMetadata, scanSources, confirmedOutsideIndex } from "./workspaceSources";
 import { projectPathExcluded } from "./projectSnapshot";
 import type { BusinessView, CanvasSnapshot, CanvasUpdate, FileText } from "./canvasProtocol";
 
 type Sources = Record<string, string>;
-type Result = { snapshot: CanvasSnapshot; source: Sources; evidence?: Sources };
+type Result = { snapshot: CanvasSnapshot; source: Sources; evidence?: Sources; cachedOnly?: boolean };
 const supported = (file: string) => isScript(file) || file.endsWith(".py");
 
 async function monitor(root: string) {
@@ -57,6 +58,15 @@ async function monitor(root: string) {
     failed = false,
     inventory = "";
   let timer: NodeJS.Timeout | undefined, scanning: Promise<void> | undefined;
+  let missingSince: number | undefined;
+  async function rescan() {
+    await scanning;
+    clearTimeout(timer);
+    timer = undefined;
+    scanning = scan();
+    await scanning;
+    return !failed && !closing;
+  }
   function schedule() {
     if (closing) return;
     if (busy) {
@@ -74,6 +84,44 @@ async function monitor(root: string) {
       const result = await scanSources(root, true);
       if (closing) return;
       const files = result.files;
+      const priorFiles = previous ?? resume?.map.baseline.files;
+      const lost = priorFiles ? indexInputsDisappeared(priorFiles, files) : [];
+      if (lost.length) {
+        // A single empty listing must not generate an entire project's worth
+        // of deletions or overwrite its last good revision, even on restart.
+        const firstMissing = missingSince === undefined;
+        missingSince ??= Date.now();
+        const remaining = lost.filter((file) => !result.excludedPaths.has(file));
+        if (
+          Date.now() - missingSince < 1000 ||
+          (remaining.length && !(await confirmedOutsideIndex(root, remaining, result.gitIndexed)))
+        ) {
+          failed = true;
+          if (resume && !previous && firstMissing) {
+            const { map, time } = resume;
+            parentPort!.postMessage({
+              snapshot: {
+                project: basename(root),
+                revision: map.baseline.id,
+                time,
+                files: [],
+                calls: [],
+                warnings: [],
+              },
+              source: {},
+              cachedOnly: true,
+              evidence: map.baseline.files,
+              business: { ...ai.view, atlas: cachedView(map), restored: true, cachedAt: time },
+            });
+          }
+          parentPort!.postMessage({
+            error: "此次扫描未读到原有源码，已保留上次结果。正在重新扫描，请检查项目目录和 Git 忽略规则。",
+          });
+          return;
+        }
+        if (closing) return;
+      }
+      missingSince = undefined;
       const availability = JSON.stringify([result.unavailable, result.notice]);
       if (
         !resume &&
@@ -331,8 +379,7 @@ async function monitor(root: string) {
             if (saved) {
               await scanning;
               resume = saved;
-              scanning = scan();
-              await scanning;
+              await rescan();
             }
           }
         } else if (action === "wake") ai.resumeFollowing();
@@ -341,10 +388,15 @@ async function monitor(root: string) {
           void ai.reviewDecision(action.revision, action.key, action.profile);
         } else if (action?.type === "sourceMode") ai.setFullSource(action.enabled);
         else if (action === "retry") ai.retryNotes();
-        else if (action?.type === "enable") {
-          selected = action.profile;
-          problem = action.problem;
-          ai.enable(action.expand);
+        else if (action === "rescan" || action?.type === "enable") {
+          try {
+            if (!(await rescan()) || action === "rescan") return;
+            selected = action.profile;
+            problem = action.problem;
+            ai.enable(action.expand);
+          } finally {
+            parentPort!.postMessage({ rescan: Date.now() });
+          }
         } else ai.pause(action === "pause");
       })
       .catch(() => ai.cacheStatus("本地业务图操作失败，请检查文件权限。"));
@@ -415,6 +467,7 @@ async function serve(root: string) {
       msg:
         | (Result & { business: BusinessView })
         | { business: BusinessView; evidence?: Sources }
+        | { rescan: number }
         | { error: string | undefined }
         | { indexError: string | undefined }
         | { polling: true },
@@ -427,7 +480,7 @@ async function serve(root: string) {
         publish({ indexError: msg.indexError });
         return;
       }
-      if ("error" in msg) {
+      if ("error" in msg || "rescan" in msg) {
         publish(msg);
         return;
       }
@@ -437,11 +490,16 @@ async function serve(root: string) {
         return;
       }
       current = msg.source;
-      original ??= current;
-      publish({ snapshot: msg.snapshot, business: msg.business, error: undefined });
+      if (!msg.cachedOnly) original ??= current;
+      publish({
+        snapshot: msg.snapshot,
+        business: msg.business,
+        error: undefined,
+        rescan: state.rescan === "reading" ? "reading" : undefined,
+      });
     },
   );
-  worker.on("error", () => publish({ error: "本地索引进程已停止，请重新打开画布" }));
+  worker.on("error", () => publish({ error: "本地索引进程已停止，请重新打开画布", rescan: undefined }));
   function close() {
     for (const op of settings) op.abort();
     server.close();
@@ -546,8 +604,12 @@ async function serve(root: string) {
       json(res, { ok: true });
       return;
     }
-    if (req.method === "POST" && req.url === "/business/retry") {
-      worker.postMessage("retry");
+    if (req.method === "POST" && (req.url === "/business/retry" || req.url === "/business/rescan")) {
+      if (req.url === "/business/retry") worker.postMessage("retry");
+      else if (state.rescan !== "reading") {
+        publish({ rescan: "reading" });
+        worker.postMessage("rescan");
+      }
       json(res, { ok: true });
       return;
     }
@@ -566,6 +628,8 @@ async function serve(root: string) {
             : undefined;
     if (req.method === "POST" && (expand || req.url === "/business/enable" || req.url === "/business/pause")) {
       if (expand || req.url === "/business/enable") {
+        if (state.rescan === "reading") return json(res, { ok: false });
+        publish({ rescan: "reading" });
         try {
           worker.postMessage({ type: "enable", profile: models.profile, expand });
         } catch (error) {

@@ -185,10 +185,14 @@ function App({ visible }: { visible: boolean }) {
   const [query, search] = useState("");
   const [page, turn] = useState(0);
   const [panel, show] = useState<Panel>();
+  const [fromBusiness, returnToBusiness] = useState(false);
   const [stack, push] = useState<Panel[]>([]);
   const cameras = useRef(new Map<string, Camera>());
   const back = () => {
-    if (panel) {
+    if (fromBusiness && !stack.length) {
+      returnToBusiness(false);
+      switchMode("business");
+    } else if (panel) {
       show(stack.at(-1));
       push(stack.slice(0, -1));
     } else if (query) {
@@ -239,9 +243,10 @@ function App({ visible }: { visible: boolean }) {
     };
   }, [stopped, visible]);
   const data = state.snapshot;
-  function jump(file: string, line = 1) {
+  function jump(file: string, line = 1, viaBusiness = true) {
     switchMode("source");
     navigate(file.slice(0, file.lastIndexOf("/") + 1));
+    returnToBusiness(viaBusiness);
     show({ kind: "file", focus: { file, line } });
   }
   useEffect(() => {
@@ -250,7 +255,7 @@ function App({ visible }: { visible: boolean }) {
       if (message?.type !== "canvasNavigate") return;
       const target = message.target;
       if (target.kind === "file") {
-        if (data.files.some((f) => f.path === target.file)) jump(target.file, target.line);
+        if (data.files.some((f) => f.path === target.file)) jump(target.file, target.line, false);
       } else if (target.kind === "source") {
         switchMode("source");
         navigate("");
@@ -293,6 +298,7 @@ function App({ visible }: { visible: boolean }) {
     cameras.current.set(key, { x: 0, y: 0, zoom: 1 });
   }
   function navigate(path: string) {
+    returnToBusiness(false);
     dir(path);
     turn(0);
     search("");
@@ -364,9 +370,9 @@ function App({ visible }: { visible: boolean }) {
       )}
       {state.business && (
         <section className="fc-pane" hidden={!business}>
-          {state.error && <div role="alert">{state.error}</div>}
           <BusinessCanvas
-            view={state.business}
+            rescan={state.rescan}
+            view={state.error ? { ...state.business, sourceIssue: state.error } : state.business}
             snapshot={data}
             api={api}
             active={visible && business && !settings}
@@ -379,6 +385,17 @@ function App({ visible }: { visible: boolean }) {
       {!business && (
         <>
           <nav>
+            {fromBusiness && (
+              <button
+                className="fc-up"
+                onClick={() => {
+                  returnToBusiness(false);
+                  switchMode("business");
+                }}
+              >
+                ← 返回业务逻辑
+              </button>
+            )}
             <button onClick={() => navigate("")}>
               <Icon name="brand" />
               {data.project}
@@ -487,7 +504,7 @@ function App({ visible }: { visible: boolean }) {
                     {panel.kind === "file" ? "源码依据" : panel.kind === "changes" ? "自打开以来" : "调用依据"}
                   </strong>
                   <button onClick={close} aria-label="关闭详情">
-                    ×
+                    关闭详情
                   </button>
                 </div>
                 <div className="fc-details" key={JSON.stringify(panel)}>

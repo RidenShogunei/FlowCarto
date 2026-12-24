@@ -22,6 +22,7 @@ function coverageReason(deferred = 0, gaps: string[] = []) {
 
 export function canvasBuildState(view: BusinessView, snapshot: CanvasSnapshot): State {
   const { atlas, enabled, error, busy, tasks, verified, retryBuild, previousModel } = view;
+  if (view.sourceIssue) return { title: "等待读取源码", reason: view.sourceIssue, tone: "attention" };
   const refresh = view.architectureRefresh;
   if (busy) {
     if (!refresh) return { title: "建图中", reason: busy, tone: "active" };
@@ -35,7 +36,8 @@ export function canvasBuildState(view: BusinessView, snapshot: CanvasSnapshot): 
   if (error || retryBuild)
     return {
       title: retryBuild ? "建图中断" : "分析失败",
-      reason: error || "有未完成的建图任务，请重试",
+      reason:
+        view.gaps?.find((g) => error && g.endsWith(" · " + error)) ?? (error || "有未完成的建图任务，请重试"),
       tone: "attention",
     };
   if (previousModel) return { title: "已暂停", reason: "模型配置已变更，等待确认", tone: "attention" };

@@ -233,6 +233,16 @@ button.am-path:hover {
   font-weight: 600;
   padding: 7px 14px;
 }
+.am > .am-head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--paper);
+}
+.am .am-head .am-primary:hover {
+  color: white;
+  filter: brightness(1.1);
+}
 .am-head.am-top .am-home {
   background: none;
   border: none;

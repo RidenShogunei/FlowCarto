@@ -42,6 +42,7 @@ export type BusinessState = {
   reserve?: Checked[];
   gaps: Record<string, string>;
   stalled?: Record<string, string>;
+  supplemented?: string[];
   deferred?: string[];
   read: string[];
   omitted: number;
@@ -115,6 +116,7 @@ export class BusinessRun {
   private generation = 0;
   private previous = new Map<string, Checked>();
   private stalled = new Map<string, string>();
+  private supplemented = new Set<string>();
   private previousStalls = new Map<string, string>();
   constructor(
     private revision: Revision,
@@ -126,17 +128,23 @@ export class BusinessRun {
     guidance = "",
   ) {
     this.evidence = new BusinessEvidence(revision, files, depth !== undefined, guidance);
-    if (previous?.version === 1)
-      for (const [id, key] of Object.entries(previous.stalled ?? {})) {
-        if (previous.gaps[id]) this.previousStalls.set(key, previous.gaps[id]);
+    if (previous?.version !== 1) return;
+    if (depth !== undefined) {
+      this.supplemented = new Set(previous.supplemented);
+      // A manual continuation keeps the missing-evidence diagnosis even
+      // when it clears stalled fingerprints.
+      for (const [id, reason] of Object.entries(previous.gaps))
+        if (!previous.stalled?.[id] && reason.startsWith("缺少依据 · ")) this.supplemented.add(id);
+    }
+    for (const [id, key] of Object.entries(previous.stalled ?? {})) {
+      if (previous.gaps[id]) this.previousStalls.set(key, previous.gaps[id]);
+    }
+    for (const task of [...(previous.reserve ?? []), ...Object.values(previous.tasks)]) {
+      if (task.layer || task.leaf) {
+        this.previous.set(task.fingerprint, task);
+        if (task.stable) this.previous.set(task.stable, task);
       }
-    if (previous?.version === 1)
-      for (const task of [...(previous.reserve ?? []), ...Object.values(previous.tasks)]) {
-        if (task.layer || task.leaf) {
-          this.previous.set(task.fingerprint, task);
-          if (task.stable) this.previous.set(task.stable, task);
-        }
-      }
+    }
   }
   private queue(restoring?: BusinessState) {
     const pending: Task[] = [{ id: root }],
@@ -198,10 +206,12 @@ export class BusinessRun {
       tasks: { ...this.state.tasks },
       gaps: { ...this.state.gaps },
       stalled: this.stalled.size ? Object.fromEntries(this.stalled) : undefined,
+      supplemented: this.supplemented.size ? [...this.supplemented] : undefined,
     };
   }
   restore(saved: BusinessState) {
     if (saved.version !== 1) throw Error("不兼容的业务图检查点。");
+    this.supplemented = new Set(saved.supplemented);
     const allowed = new Set(this.evidence.files);
     for (const f of saved.read) if (allowed.has(f)) this.read.add(f);
     for (let i = 0; i <= maxDepth; i++) {
@@ -260,6 +270,13 @@ export class BusinessRun {
       f?.node.inspect,
       f?.ancestors.flatMap((n) => n.evidence),
       compact,
+      false,
+      f && this.supplemented.has(t.id)
+        ? {
+            files: f.node.capability?.files ?? f.ancestors.find((n) => n.capability)?.capability?.files ?? [],
+            refs: f.node.evidence,
+          }
+        : undefined,
     );
   }
   private fingerprint(p: Packet, t: Task) {
@@ -551,7 +568,13 @@ export class BusinessRun {
       if (!focus) this.state.omitted = packet.omitted;
       try {
         const answer = parseBusiness(result.content, sent, focus);
-        if (answer.missing) throw Error("缺少依据 · " + answer.missing);
+        if (answer.missing) {
+          if (focus && this.depth !== undefined && !fails.has(id)) {
+            this.supplemented.add(id);
+            preparedPackets.delete(id);
+          }
+          throw Error("缺少依据 · " + answer.missing);
+        }
         this.state.tasks[id] = { ...answer, fingerprint, stable, sent: receipt(sent) };
         preparedPackets.delete(id);
         delete this.state.gaps[id];

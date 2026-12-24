@@ -8,7 +8,7 @@ import {
   emptyProject,
   emptyStructure,
   sameIndexInputs,
-  sourceLanguage,
+  indexInputsDisappeared,
   type IndexResult,
   type LanguageIndex,
 } from "./liveArchitecture";
@@ -96,16 +96,6 @@ function scriptWorker<T>(context: vscode.ExtensionContext, workerData: object) {
       reject(new Error("JavaScript / TypeScript 架构分析已中断。"));
     });
   });
-}
-
-function indexInputsDisappeared(previous: Files, files: Files) {
-  const source = Object.keys(previous).filter(sourceLanguage);
-  if (source.length && !Object.keys(files).some(sourceLanguage)) return source;
-  const hasDocuments = (file: string) =>
-    isProjectMetadata(file) && !/(?:^|\/)(tsconfig|jsconfig)\.json$/i.test(file);
-  if (!Object.keys(files).some((file) => sourceLanguage(file) || hasDocuments(file)))
-    return Object.keys(previous).filter(hasDocuments);
-  return [];
 }
 
 const recoveryDelayMs = 1000;

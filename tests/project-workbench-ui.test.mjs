@@ -741,11 +741,17 @@ test("the canvas keeps task progress and the stop cause outside collapsed detail
     "已恢复本地图",
     "8 个分支待手动展开",
     "1 个入口未分配",
-    "已读 74/74 个文件",
-    "建图请求 0 次",
+    "重新扫描并重试",
   ])
     assert.ok(saved.includes(text), text);
   assert.doesNotMatch(saved, /建图完成|生成中/);
+  const empty = render({ sourceIssue: "此次未读取到源码", retryBuild: true, error: "没有可分析的源码。" });
+  assert.match(empty, /等待读取源码.*此次未读取到源码.*重新扫描源码/);
+  assert.doesNotMatch(empty, /建图中断|74\/74|3\/12|建图请求|恢复 AI 并重试/);
+  assert.match(
+    render({ enabled: false, retryBuild: true, error: "缺少依据", gaps: ["库存 · 缺少依据"] }),
+    /库存 · 缺少依据.*恢复 AI 并重试/,
+  );
   assert.match(render({ verified: 12, deferred: 2 }), /本轮建图已结束.*12\/12.*2 个分支/);
   assert.match(render({ busy: "正在核对订单", rounds: 2 }), /建图中.*3\/12.*正在核对订单.*建图请求 2 次/);
   assert.match(render({ enabled: false, paused: true, verified: 0, tasks: 0 }), /已手动暂停 AI/);

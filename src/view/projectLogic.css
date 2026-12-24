@@ -709,6 +709,7 @@
   opacity: 0.4;
 }
 .pl-context {
+  flex: none;
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.65fr) minmax(0, 1fr);
   align-items: center;
@@ -717,7 +718,8 @@
   background: linear-gradient(100deg, var(--surface), var(--accent-well), var(--surface));
   border-bottom: 1px solid var(--rule);
 }
-.pl-context button {
+.pl-context button,
+.pl-context .pl-choices {
   position: relative;
   min-width: 0;
   display: flex;
@@ -734,18 +736,27 @@
   color: var(--ink);
   border-color: var(--a);
 }
-.pl-context button:not(.pl-shell-title):after {
+.pl-context :is(button:not(.pl-shell-title), .pl-choices):after {
   content: "";
   position: absolute;
   width: 19%;
   top: 50%;
   border-top: 1px dashed var(--pl-wire);
 }
-.pl-context button:first-child:after {
+.pl-context :is(button, .pl-choices):first-child:after {
   left: 100%;
 }
-.pl-context button:last-child:after {
+.pl-context :is(button, .pl-choices):last-child:after {
   right: 100%;
+}
+.pl-choices select {
+  min-width: 0;
+  width: 100%;
+  font: inherit;
+  text-overflow: ellipsis;
+  color: var(--ink);
+  background: var(--paper);
+  border: 0;
 }
 .pl-context small {
   flex: none;
@@ -1466,7 +1477,6 @@
     padding-inline: 5px;
     gap: 3px;
   }
-  .pl-context small,
   .pl-trace span {
     display: none;
   }

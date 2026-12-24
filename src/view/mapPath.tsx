@@ -70,7 +70,8 @@ export function MapPath({
   data,
   review,
   current,
-  onBack,
+  initialStep,
+  onStep,
   onModule,
   onReview,
   locateFile,
@@ -82,7 +83,7 @@ export function MapPath({
     uid = useId();
   const [width, resize] = useState(0);
   const [tab, select] = useState<Tab>("logic");
-  const [stepId, chooseStep] = useState<string>();
+  const [stepId, chooseStep] = useState(initialStep);
   const step = current.steps.find((s) => (s.id ?? s.title) === stepId) ?? current.steps[0];
   const refs = step?.evidence.length ? step.evidence : current.evidence;
   const sidebar = useRef<HTMLDivElement>(null);
@@ -96,6 +97,7 @@ export function MapPath({
   };
   const selectLogic = (id?: string) => {
     chooseStep(id);
+    onStep?.(id);
     reveal("logic");
   };
   const [choice, choose] = useState<{ peer: string; incoming: boolean }>();
@@ -150,9 +152,6 @@ export function MapPath({
     <div className="mp">
       <div className="mp-main">
         <div className="mp-top">
-          <button onClick={onBack} aria-label="返回上一级">
-            ←
-          </button>
           <h2>业务逻辑</h2>
           <select value={current.id} aria-label="切换模块" onChange={(e) => onModule(e.target.value)}>
             {data.modules.map((m) => (
