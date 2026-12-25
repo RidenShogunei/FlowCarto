@@ -1,3 +1,5 @@
+import { logicChanges, logicSummary } from "./logicChanges";
+import { LogicReview } from "./logicReview";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { BusinessChange } from "../businessChanges";
 import { ImpactNotes } from "./impactNotes";
@@ -9,7 +11,65 @@ type Rail = "modules" | "branches" | "unplaced";
 type Pane = "rail" | "changes" | "detail";
 const summaryOf = (c: BusinessChange) =>
   c.fact?.summary ?? c.explanation?.what ?? c.explanation?.title ?? c.headline;
-export function MapReview({ data, review, start, onModule, locateFile }: MapReviewProps) {
+export function MapReview(props: MapReviewProps) {
+  const { data, review, start } = props;
+  const [detail, open] = useState(start.itemKey);
+  const [source, showSource] = useState(!!start.itemKey);
+  const module = data.modules.find((m) => m.id === start.moduleId);
+  const scope =
+    start.scope === "branches"
+      ? data.branches
+      : start.scope === "unplaced"
+        ? data.unplaced
+        : (module?.items ?? data.items);
+  const groups = logicChanges(scope, data.modules).filter(
+    (g) => !start.unread || g.items.some((c) => isUnread(review, c)),
+  );
+  if (source)
+    return (
+      <>
+        <div className="am-head">
+          <button onClick={() => showSource(false)}>← 逻辑与架构变化</button>
+        </div>
+        <SourceReview {...props} start={{ ...start, itemKey: detail, unread: detail ? false : start.unread }} />
+      </>
+    );
+  return (
+    <section className="lr-page">
+      {review.error && <p role="alert">{review.error}</p>}
+      <div>
+        {start.scope === "branches" && "AI 分支 · "}
+        {start.scope === "unplaced" && "待定位改动 · "}
+        {start.unread && "只看未读 · "}
+        {groups.length ? logicSummary(groups) : "无符合筛选的改动"}
+      </div>
+      <LogicReview
+        groups={groups}
+        review={review}
+        evidence={(item) => (
+          <button
+            onClick={() => {
+              open(item.key);
+              showSource(true);
+            }}
+          >
+            {changeTitle(item)} · {item.file}:{changeLine(item)} ↗
+          </button>
+        )}
+      />
+      <button
+        onClick={() => {
+          open(undefined);
+          showSource(true);
+        }}
+      >
+        逐处查看源码差异与待办 →
+      </button>
+    </section>
+  );
+}
+
+function SourceReview({ data, review, start, onModule, locateFile }: MapReviewProps) {
   const rootRef = useRef<HTMLDivElement>(null);
   const [focus, setFocus] = useState(start.itemKey);
   const [narrow, setNarrow] = useState(false);

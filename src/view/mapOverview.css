@@ -201,14 +201,14 @@
   height: 6px;
   background: var(--muted);
 }
-.mo-home i[data-kind="added"] {
+.mo-home i[data-kind="架构"] {
   background: var(--changed-wire);
 }
-.mo-home i[data-kind="edited"] {
+.mo-home i[data-kind="逻辑"] {
   background: var(--accent);
 }
-.mo-home i[data-kind="removed"] {
-  background: var(--removed);
+.mo-home i[data-kind="待核对"] {
+  background: var(--caution);
 }
 .mo-types {
   gap: 8px;

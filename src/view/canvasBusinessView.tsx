@@ -1,3 +1,7 @@
+import { logicChanges, logicSummary } from "./logicChanges";
+import { LogicReview } from "./logicReview";
+import { mapData } from "./mapData";
+import { emptyDesign } from "../designRules";
 import { ImpactNotes } from "./impactNotes";
 import { signalAt } from "./changeScope";
 import { EvidencePanel } from "./evidencePanel";
@@ -575,7 +579,13 @@ export function BusinessCanvas({
     }
     if (source !== undefined) select(source, shell.path);
   };
-  const summary = path === "project" ? atlas.overview?.purpose : layer.title;
+  const root = atlas.layers.project;
+  const modules =
+    root.architecture && items.length
+      ? mapData(moduleProjection(root, design ?? emptyDesign(), changes), items).modules
+      : [];
+  const groups = logicChanges(items, modules);
+  const first = groups[0];
   return (
     <>
       {strip}
@@ -604,17 +614,19 @@ export function BusinessCanvas({
       </div>
       {notice}
       <div className="fc-round">
-        <button className="fc-overview" title="查看本轮业务变化" onClick={() => show({ kind: "changes" })}>
+        <button
+          className="fc-overview"
+          title={"查看逻辑与架构变化 · " + (changes?.files ?? 0) + " 个文件 · " + items.length + " 处源码差异"}
+          onClick={() => show({ kind: "changes" })}
+        >
           <b>
             {allChanges && full?.round ? "累计" : "本轮"} R{changes?.base ?? atlas.revision} → R{snapshot.revision}{" "}
-            · {changes?.files ?? 0} 个文件 · {items.length} 处
+            · {logicSummary(groups)}
           </b>
-          <span>{summary || "查看业务变化 ›"}</span>
+          <span>{first?.points[0] || first?.title || "查看业务变化 ›"}</span>
         </button>
         {full?.round && (
-          <button onClick={() => showAll(!allChanges)}>
-            {allChanges ? "返回本轮" : "查看累计 " + full.items.length + " 处"}
-          </button>
+          <button onClick={() => showAll(!allChanges)}>{allChanges ? "返回本轮" : "查看累计变化"}</button>
         )}
         <button
           title="从当前源码开始新一轮，已有改动仍可在累计中查看"
@@ -700,7 +712,7 @@ export function BusinessCanvas({
             <div className="fc-head">
               <strong>
                 {panel.kind === "changes"
-                  ? "业务变化 · 对比 R" + (changes?.base ?? atlas.revision)
+                  ? "逻辑与架构变化 · 对比 R" + (changes?.base ?? atlas.revision)
                   : wire?.resume
                     ? "跨轮继续条件"
                     : wire
@@ -716,44 +728,51 @@ export function BusinessCanvas({
                 <>
                   {!items.length && <p>尚无业务改动。保存项目源码后会自动核对。</p>}
                   {changes?.incomplete && <p>索引不完整，部分改动待核对。</p>}
-                  {items.map((item) => {
-                    const match = Object.entries(atlas.layers)
-                      .flatMap(([p, l]) =>
-                        l.nodes
-                          .filter((n) => relation(n, item) === "修改")
-                          .map((n) => ({
-                            p,
-                            n,
-                            rank:
-                              p.length +
-                              (n.evidence[0] && touchesChange(n.evidence[0], item) ? 100 : 0) +
-                              (l.edges.filter((e) => l.nodes[e.from] === n).length > 1 ? 1 : 0),
-                          })),
-                      )
-                      .sort((a, b) => b.rank - a.rank)[0];
-                    return (
-                      <div key={item.key}>
-                        {match?.n && (
-                          <button
-                            onClick={() => {
+                  {review.error && <p role="alert">{review.error}</p>}
+                  {changes?.impact?.review && <p>{changes.impact.review}</p>}
+                  <LogicReview
+                    key={changes?.base}
+                    groups={groups}
+                    review={review}
+                    evidence={(item) => {
+                      const match = Object.entries(atlas.layers)
+                        .flatMap(([p, l]) =>
+                          l.nodes
+                            .filter((n) => relation(n, item) === "修改")
+                            .map((n) => ({
+                              p,
+                              n,
+                              rank:
+                                p.length +
+                                (n.evidence[0] && touchesChange(n.evidence[0], item) ? 100 : 0) +
+                                (l.edges.filter((e) => l.nodes[e.from] === n).length > 1 ? 1 : 0),
+                            })),
+                        )
+                        .sort((a, b) => b.rank - a.rank)[0];
+                      return (
+                        <div key={item.key}>
+                          {match?.n && (
+                            <button
+                              onClick={() => {
+                                review.see(item);
+                                go(locate(atlas, match.p));
+                                show({ kind: "node", node: match.n! });
+                              }}
+                            >
+                              定位流程 · {match.n.title} →
+                            </button>
+                          )}
+                          <Change
+                            item={item}
+                            jump={(file, line) => {
                               review.see(item);
-                              go(locate(atlas, match.p));
-                              show({ kind: "node", node: match.n! });
+                              jump(file, line);
                             }}
-                          >
-                            定位流程 · {match.n.title} →
-                          </button>
-                        )}
-                        <Change
-                          item={item}
-                          jump={(file, line) => {
-                            review.see(item);
-                            jump(file, line);
-                          }}
-                        />
-                      </div>
-                    );
-                  })}
+                          />
+                        </div>
+                      );
+                    }}
+                  />
                 </>
               ) : selected || wire ? (
                 <>

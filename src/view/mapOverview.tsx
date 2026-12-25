@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { changeKind, isUnread, type MapData, type ReviewStart } from "./mapData";
+import { logicChanges, logicCounts } from "./logicChanges";
+import { isUnread, type MapData, type ReviewStart } from "./mapData";
 import type { Review } from "./useReview";
 import type { BusinessChanges } from "../businessChanges";
 import "./mapOverview.css";
@@ -143,7 +144,9 @@ function OverviewGraph({ data, review, onModule, selected, highlighted, onWire }
           })}
       </svg>
       {positions.map(({ m, x, y }, i) => {
-        const unread = m.items.filter((c) => isUnread(review, c)).length;
+        const unread = logicChanges(m.items, data.modules).filter((g) =>
+          g.items.some((c) => isUnread(review, c)),
+        ).length;
         return (
           <button
             key={m.id}
@@ -186,11 +189,12 @@ function OverviewGraph({ data, review, onModule, selected, highlighted, onWire }
 export function MapOverview(props: Props) {
   const { data, review, changes, onReview, onFull } = props;
   const { modules, relations, items, branches, unplaced } = data;
-  const sorted = [...modules].sort((a, b) => b.items.length - a.items.length);
-  const unread = items.filter((x) => isUnread(review, x)).length;
-  const counts = (Object.keys(changeKind) as (keyof typeof changeKind)[])
-    .map((kind) => ({ kind, count: items.filter((c) => c.kind === kind).length }))
-    .filter((x) => x.count);
+  const groups = logicChanges(items, modules);
+  const sorted = modules
+    .map((m) => ({ m, count: logicChanges(m.items, modules).length }))
+    .sort((a, b) => b.count - a.count);
+  const unread = groups.filter((g) => g.items.some((c) => isUnread(review, c))).length;
+  const counts = logicCounts(groups);
   return (
     <div className="mo-home">
       <div className="mo-main">
@@ -205,19 +209,19 @@ export function MapOverview(props: Props) {
         </div>
         <div className="mo-links">
           <button disabled={!branches.length} onClick={() => onReview({ scope: "branches" })}>
-            审阅 AI 分支 <b>{branches.length}</b> ↗
+            审阅 AI 分支 <b>{logicChanges(branches, modules).length}</b> ↗
           </button>
           <button disabled={!unplaced.length} onClick={() => onReview({ scope: "unplaced" })}>
-            审阅待定位改动 <b>{unplaced.length}</b> ↗
+            审阅待定位改动 <b>{logicChanges(unplaced, modules).length}</b> ↗
           </button>
         </div>
       </div>
       <div className="mo-stats">
         <div className="mo-key">
-          <code>{changes && "R" + changes.base + " → R" + changes.revision}</code>改动分布
+          <code>{changes && "R" + changes.base + " → R" + changes.revision}</code>变化概览
         </div>
         <div className="mo-total">
-          <b>{items.length}</b> 处改动　<b>{changes?.files ?? 0}</b> 个文件
+          <b>{groups.length}</b> 项审阅主题
         </div>
         <div className="mo-mix">
           {counts.map(({ kind, count }) => (
@@ -228,32 +232,32 @@ export function MapOverview(props: Props) {
           {counts.map(({ kind, count }) => (
             <span key={kind}>
               <i data-kind={kind} />
-              {changeKind[kind]} {count}
+              {kind} {count}
             </span>
           ))}
         </div>
         <h3>
           模块改动<small>含跨模块关联</small>
         </h3>
-        {sorted.map((m) => (
+        {sorted.map(({ m, count }) => (
           <button className="mo-stat" key={m.id} onClick={() => props.onModule(m.id)}>
             <span>
               {m.title}
-              <b>{m.items.length}</b>
+              <b>{count}</b>
             </span>
             <i>
-              <i style={{ width: (100 * m.items.length) / (items.length || 1) + "%" }} />
+              <i style={{ width: (100 * count) / (groups.length || 1) + "%" }} />
             </i>
           </button>
         ))}
         <h3>
           审阅进度
           <small>
-            已看 {items.length - unread} / {items.length}
+            已看 {groups.length - unread} / {groups.length} 项
           </small>
         </h3>
         <button className="mo-action" disabled={!items.length} onClick={() => onReview({})}>
-          全部改动 <span>→</span>
+          审阅逻辑与架构 <span>→</span>
         </button>
         <button className="mo-action" disabled={!unread} onClick={() => onReview({ unread: true })}>
           只看未读 · {unread}

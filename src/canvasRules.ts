@@ -1,4 +1,4 @@
-import { restrictedLine } from "./businessEvidence";
+import { digest, restrictedLine } from "./businessEvidence";
 import type { BusinessChanges } from "./businessChanges";
 import type { LogicAtlas, LogicAction } from "./projectLogic";
 import type { SourceRef } from "./model";
@@ -107,11 +107,20 @@ export function localChanges(base: number, revision: number, edits: RuleEdit[]):
     incomplete: false,
     files: new Set(edits.map((e) => e.ref.file)).size,
     items: edits.map(({ ref, condition, previous, oldText, newText }) => ({
-      key: ref.file + ":" + ref.line,
+      key: digest(JSON.stringify([base, ref.file, ref.line])).slice(0, 20),
+      reviewVersion: digest(JSON.stringify([revision, [oldText], [newText]])).slice(0, 20),
       topic: ref.file,
       file: ref.file,
       kind: "edited",
       headline: previous + " → " + condition,
+      fact: {
+        label: "规则变化",
+        summary: previous + " → " + condition,
+        before: previous,
+        after: condition,
+        effect: "",
+        isolated: true,
+      },
       touched: revision,
       before: { ...ref, revision: base },
       after: ref,

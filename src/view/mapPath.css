@@ -220,7 +220,7 @@
   scrollbar-width: thin;
   min-height: 132px;
 }
-.mp-list button {
+.mp-list > button {
   display: grid;
   width: 100%;
   text-align: left;

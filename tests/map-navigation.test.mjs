@@ -11,6 +11,7 @@ const bundle = await build({
 export {CanvasSidebar, canvasOutline} from "./src/view/canvasSidebar";
 export {LayerContext} from "./src/view/layerContext";
 export {MapOverview} from "./src/view/mapOverview";
+export {logicChanges, logicSummary} from "./src/view/logicChanges";
 export {MapReview} from "./src/view/mapReview";
 export {MapPath} from "./src/view/mapPath";
 export {mapData} from "./src/view/mapData";
@@ -85,7 +86,7 @@ test("overview keeps module, branch and gap evidence distinct and preserves orig
   assert.deepEqual(data.unplaced, [data.items[2]]);
   const html = renderToStaticMarkup(createElement(MapOverview, props));
   assert.match(html, /2 个主模块/);
-  assert.match(html, /2 未读/);
+  assert.match(html, /1 未读/);
   assert.match(html, /待定位改动/);
 });
 test("the parent and its actual upstream and downstream stay visible during drill-down", () => {
@@ -117,8 +118,8 @@ test("cross-module review retains chosen module and anchored item, supports gaps
   const html = render({ moduleId: "b", itemKey: "both" });
   assert.match(html, /显示 1 \/ 3/);
   assert.match(html, /<h3>交接检查<\/h3>/);
-  assert.match(render({ scope: "unplaced" }), /<h3>无法归属<\/h3>/);
-  assert.match(render({ scope: "branches" }), /<h3>下单前校验<\/h3>/);
+  assert.match(render({ scope: "unplaced" }), /待定位改动 · 待核对 1 项/);
+  assert.match(render({ scope: "branches" }), /AI 分支 · 待核对 1 项/);
   assert.match(render({ moduleId: "a", itemKey: "both" }), /<h3>交接检查<\/h3>/);
   p.review.status = () => "confirmed";
   assert.match(render({ unread: true }), /无符合筛选/);
@@ -177,4 +178,66 @@ test("the paired sidebar uses the same module definitions and exposes files befo
   assert.match(render(outline), /源码 R6 · 业务图 R5 · 部分覆盖/);
   assert.match(render(outline), /搜索模块、文件或函数/);
   assert.match(render(outline), /下单/);
+});
+
+test("176 hunks across 71 files become rule and dependency reviews, keeping every source once", () => {
+  const { data, review } = fixture();
+  const files = Array.from({ length: 71 }, (_, i) => "part" + i + ".ts");
+  data.modules[0].files = files;
+  const items = Array.from({ length: 176 }, (_, i) => ({
+    ...data.items[0],
+    key: String(i),
+    topic: "save" + i,
+    touched: i,
+    file: files[i % 71],
+    oldText: "private-source",
+    newText: "new-source",
+    direct: [{ id: "a/" + (i % 6), title: "规则" + (i % 6) }],
+    fact: { summary: "数量 > 5 → 8", effect: "6 到 8 不再拦截" },
+  }));
+  const link = {
+    action: "removed",
+    kind: "call",
+    caller: "submit",
+    callee: "deliver",
+    site: { file: files[0] },
+    target: { file: "delivery.ts" },
+  };
+  items[0].connections = [link, { ...link, action: "added", callee: "schedule" }];
+  items[1].fact = undefined;
+  items[1].possible = [{ id: "b", title: "发货" }];
+  items[2].explanation = { what: "新逻辑", risk: "可能延后发货" };
+  const groups = instance.exports.logicChanges(items, data.modules);
+  assert.equal(instance.exports.logicSummary(groups), "架构 1 项 · 逻辑 6 项 · 待核对 1 项");
+  assert.deepEqual(
+    groups.flatMap((g) => g.items).sort((a, b) => Number(a.key) - Number(b.key)),
+    items,
+  );
+  assert.equal(groups.at(-1).items[0], items[1]);
+  assert.equal(groups[0].points[0], "移除调用 · submit → 发货 · deliver");
+  const html = renderToStaticMarkup(createElement(MapReview, { data: { ...data, items }, review, start: {} }));
+  assert.match(html, /新增调用 · submit → 发货 · schedule/);
+  assert.match(html, /数量 &gt; 5 → 8/);
+  assert.match(html, /整项标为已读/);
+  assert.doesNotMatch(html, /private-source|new-source|mr-diff/);
+  assert.equal((html.match(/class="lr-entry"/g) ?? []).length, 8);
+});
+
+test("distinct rules stay reachable beyond the initial 12 and unread filtering keeps whole groups", () => {
+  const { data, review } = fixture();
+  data.items = Array.from({ length: 16 }, (_, i) => ({
+    ...data.items[0],
+    key: String(i),
+    direct: [{ id: "a/" + (i % 15), title: "规则" + (i % 15) }],
+    fact: { summary: "调整上限" },
+  }));
+  const render = (start) => renderToStaticMarkup(createElement(MapReview, { data, review, start }));
+  const html = render({});
+  assert.equal((html.match(/class="lr-entry"/g) ?? []).length, 12);
+  assert.match(html, /还有 3 项/);
+  review.status = (c) => (c.key === "15" ? "again" : "confirmed");
+  const unread = render({ unread: true });
+  assert.match(unread, /再次修改/);
+  assert.match(unread, /1 个文件 · 2 处/);
+  assert.equal((unread.match(/class="lr-entry"/g) ?? []).length, 1);
 });

@@ -1,13 +1,7 @@
+import { logicChanges } from "./logicChanges";
+import { LogicReview } from "./logicReview";
 import { useEffect, useRef, useState, useId } from "react";
-import {
-  changeTitle,
-  changeLine,
-  changeKind,
-  isUnread,
-  type MapPathProps,
-  type MapRelation,
-  type MapModule,
-} from "./mapData";
+import { changeTitle, changeLine, isUnread, type MapPathProps, type MapRelation, type MapModule } from "./mapData";
 import "./mapPath.css";
 
 type Peer = { node: MapModule; links: MapRelation[] };
@@ -142,10 +136,11 @@ export function MapPath({
       </small>
     </button>
   );
+  const groups = logicChanges(current.items, data.modules);
   const tabs = [
     ["logic", "源码依据", refs.length],
     ["files", "文件", current.files.length],
-    ["changes", "改动", current.items.length],
+    ["changes", "变化", groups.length],
     ["branches", "AI 分支", current.branches.length],
   ] as const;
   return (
@@ -313,23 +308,35 @@ export function MapPath({
           </div>
         ) : (
           <div className="mp-list" key={tab}>
-            {tab === "files"
-              ? current.files.map((file) => (
-                  <button key={file} onClick={() => locateFile?.(file, 1)}>
-                    {file} ↗
+            {tab === "files" ? (
+              current.files.map((file) => (
+                <button key={file} onClick={() => locateFile?.(file, 1)}>
+                  {file} ↗
+                </button>
+              ))
+            ) : tab === "changes" ? (
+              <LogicReview
+                groups={groups}
+                review={review}
+                evidence={(c) => (
+                  <button onClick={() => open(c.key)}>
+                    {changeTitle(c)} · {c.file} L{changeLine(c)} ↗
                   </button>
-                ))
-              : current[tab === "branches" ? "branches" : "items"].map((c) => (
-                  <button key={c.key} onClick={() => open(c.key)}>
-                    <strong>
-                      {isUnread(review, c) ? "" : "✓ "}
-                      {changeTitle(c)}
-                    </strong>
-                    <small>
-                      {tab === "branches" ? "AI 推断" : changeKind[c.kind]} · {c.file} L{changeLine(c)} ↗
-                    </small>
-                  </button>
-                ))}
+                )}
+              />
+            ) : (
+              current.branches.map((c) => (
+                <button key={c.key} onClick={() => open(c.key)}>
+                  <strong>
+                    {isUnread(review, c) ? "" : "✓ "}
+                    {changeTitle(c)}
+                  </strong>
+                  <small>
+                    AI 推断 · {c.file} L{changeLine(c)} ↗
+                  </small>
+                </button>
+              ))
+            )}
             {!tabs.find(([k]) => k === tab)?.[2] && <p>本模块暂无相关内容</p>}
           </div>
         )}

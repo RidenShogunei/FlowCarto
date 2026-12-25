@@ -2,7 +2,8 @@ import { MapOverview } from "./mapOverview";
 import { LayerContext } from "./layerContext";
 import { MapPath } from "./mapPath";
 import { MapReview } from "./mapReview";
-import { mapData, isUnread, type ReviewStart } from "./mapData";
+import { logicChanges } from "./logicChanges";
+import { mapData, type ReviewStart } from "./mapData";
 import { ImpactNotes } from "./impactNotes";
 import { signalAt, signals } from "./changeScope";
 import { EvidencePanel, evidenceFiles } from "./evidencePanel";
@@ -284,9 +285,8 @@ export function ArchitectureMap({ Plot, ...props }: PlotProps & { Plot: Componen
             {!module && !queue && <button onClick={() => detail(true)}>完整连线</button>}
             {!reviewing && !!changed.length && (
               <button onClick={() => onReview(module?.items.length ? { moduleId: module.id } : {})}>
-                {module?.items.length
-                  ? "审阅本模块　" + module.items.length
-                  : "审阅改动　" + changed.filter((c) => !isUnread(review, c)).length + " / " + changed.length}
+                {module?.items.length ? "审阅本模块" : "审阅逻辑与架构"}　
+                {logicChanges(module?.items.length ? module.items : changed, data.modules).length} 项
               </button>
             )}
           </div>

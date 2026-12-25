@@ -1,0 +1,85 @@
+.logic-review {
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.lr-entry {
+  padding: 16px 0;
+  border-bottom: 1px solid var(--rule);
+}
+.lr-heading,
+.lr-actions {
+  display: flex;
+  gap: 6px 12px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.lr-heading strong {
+  font-size: 15px;
+  color: var(--ink);
+}
+.lr-heading span {
+  background: var(--accent-well);
+  color: var(--accent);
+  padding: 2px 7px;
+  font-size: 12px;
+  border-radius: 5px;
+}
+.lr-heading span[data-kind="架构"] {
+  background: var(--brand, var(--accent));
+  color: white;
+}
+.lr-heading span[data-kind="待核对"],
+.lr-heading small {
+  color: var(--caution);
+  background: var(--caution-well);
+}
+.lr-entry p {
+  margin: 6px 0;
+}
+.lr-actions {
+  margin-top: 9px;
+  justify-content: space-between;
+}
+.logic-review button,
+.lr-page > button {
+  background: none;
+  border: 0;
+  font: inherit;
+  font-size: 12px;
+  color: var(--accent);
+  padding: 3px 0;
+  text-align: left;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.logic-review button:hover,
+.lr-page > button:hover {
+  text-decoration: underline;
+}
+.lr-evidence {
+  margin-top: 8px;
+  padding-left: 12px;
+  border-left: 2px solid var(--rule);
+}
+.lr-evidence > div + div {
+  margin-top: 6px;
+}
+.lr-page {
+  overflow: auto;
+  padding: 16px clamp(12px, 4cqw, 52px);
+  font-size: 14px;
+}
+.lr-page > * {
+  max-width: 900px;
+  margin-inline: auto;
+}
+.lr-page > button,
+.lr-more {
+  display: block;
+  margin: 12px auto;
+}
+.lr-actions small {
+  color: var(--muted);
+}
