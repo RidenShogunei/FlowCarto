@@ -116,7 +116,7 @@ test("session cannot fall back and spend twice after a turn is submitted", async
     setCliWorkspaceTrust(() => true);
   }
 });
-function fixture(overrides = {}) {
+function fixture(overrides = {}, hooks = []) {
   const child = new EventEmitter();
   child.stdin = new PassThrough();
   child.stdout = new PassThrough();
@@ -138,9 +138,11 @@ function fixture(overrides = {}) {
             approvalPolicy: "never",
             ...overrides,
           }
-        : msg.method === "turn/start"
-          ? { turn: { id: "active" } }
-          : {};
+        : msg.method === "hooks/list"
+          ? { data: [{ hooks, errors: [], warnings: [] }] }
+          : msg.method === "turn/start"
+            ? { turn: { id: "active" } }
+            : {};
     send({ id: msg.id, result });
   });
   const client = new CodexThread(child);
@@ -193,4 +195,42 @@ test("pause and unexpected tool requests close the channel and discard in-flight
     assert.equal(client.ready, false);
     await client.close();
   }
+});
+
+test("CLI policy hooks are bound to the managed list before any project message", async () => {
+  const managed = {
+    enabled: true,
+    source: "system",
+    sourcePath: "policy",
+    eventName: "userPromptSubmit",
+    displayOrder: 0,
+    isManaged: true,
+    trustStatus: "managed",
+  };
+  for (const mismatch of [
+    { source: "user" },
+    { source: "project" },
+    { isManaged: false },
+    { trustStatus: "untrusted" },
+  ]) {
+    const { client, init, log } = fixture({}, [{ ...managed, ...mismatch }]);
+    await assert.rejects(init());
+    assert.equal(
+      log.some((m) => m.method === "turn/start"),
+      false,
+    );
+    await client.close();
+  }
+  const { client, init, event, log } = fixture({}, [managed]);
+  await init();
+  assert.equal(log.at(-1).method, "hooks/list");
+  const ok = client.turn("synthetic", signal, () => {});
+  event("hook/started", { run: managed });
+  event("item/completed", { item: { type: "agentMessage", text: "done" } });
+  event("turn/completed", { turn: { id: "active", status: "completed" } });
+  assert.equal((await ok).content, "done");
+  const bad = client.turn("synthetic", signal, () => {});
+  event("hook/started", { run: { ...managed, sourcePath: "not-listed" } });
+  await assert.rejects(bad);
+  assert.equal(client.ready, false);
 });

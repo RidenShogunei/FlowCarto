@@ -5,11 +5,20 @@ import { modelDeadline } from "./modelDeadline";
 import type { Completion } from "./modelStream";
 import type { ModelProgressListener } from "./modelProgress";
 
+type Hook = { source: string; sourcePath: string; displayOrder: number; eventName: string };
+type HookGroup = {
+  hooks: (Hook & { enabled: boolean; isManaged: boolean; trustStatus: string })[];
+  errors: unknown[];
+  warnings: unknown[];
+};
+const hookKey = (h: Hook) => JSON.stringify([h.source, h.sourcePath, h.eventName, h.displayOrder]);
+
 type Frame = {
   id?: number;
   method?: string;
   error?: unknown;
   result?: {
+    data?: HookGroup[];
     thread?: { id?: string; ephemeral?: boolean };
     model?: string;
     modelProvider?: string;
@@ -20,6 +29,7 @@ type Frame = {
     turn?: { id?: string };
   };
   params?: {
+    run?: Hook;
     threadId?: string;
     turnId?: string;
     turn?: { id?: string; status?: string };
@@ -35,6 +45,7 @@ const failed = () => Error("Codex 会话中断，本批没有自动重发。请�
 export class CodexThread {
   private sequence = 0;
   private thread?: string;
+  private managed = new Set<string>();
   private buffer = "";
   private pending?: { id: number; accept: (message: Frame) => void; reject: (error: Error) => void };
   private closed = false;
@@ -56,7 +67,11 @@ export class CodexThread {
         if (!line.trim()) continue;
         try {
           const msg: Frame = JSON.parse(line);
-          if (!msg || typeof msg !== "object" || (msg.method && msg.id != null) || msg.method === "hook/started")
+          if (!msg || typeof msg !== "object" || (msg.method && msg.id != null)) throw failed();
+          if (
+            msg.method === "hook/started" &&
+            (!msg.params?.run || msg.params.threadId !== this.thread || !this.managed.has(hookKey(msg.params.run)))
+          )
             throw failed();
           if (msg.method === "thread/compacted" || msg.params?.item?.type === "contextCompaction")
             this.exhausted = true;
@@ -146,6 +161,30 @@ export class CodexThread {
       r.instructionSources?.length !== 0
     )
       throw failed();
+    // CLI policy hooks can remain active even with optional hooks disabled.
+    // Check the thread's actual list before sending anything from the project.
+    const { result } = await this.send("hooks/list", { threadId: r.thread.id }, deadline);
+    const groups = result?.data;
+    if (!Array.isArray(groups) || !groups.length) throw failed();
+    for (const group of groups) {
+      if (!Array.isArray(group.hooks) || group.errors?.length !== 0 || group.warnings?.length !== 0)
+        throw failed();
+      for (const h of group.hooks) {
+        if (h.enabled === false) continue;
+        if (
+          h.enabled !== true ||
+          h.source !== "system" ||
+          h.trustStatus !== "managed" ||
+          h.isManaged !== true ||
+          typeof h.sourcePath !== "string" ||
+          !h.sourcePath ||
+          !h.eventName ||
+          !Number.isSafeInteger(h.displayOrder)
+        )
+          throw failed();
+        this.managed.add(hookKey(h));
+      }
+    }
     this.thread = r.thread.id;
   }
   async turn(text: string, signal: AbortSignal, progress: ModelProgressListener): Promise<Completion> {

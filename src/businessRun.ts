@@ -10,6 +10,7 @@ import type { ModelProfile } from "./modelCompletion";
 import type { ModelProgressListener } from "./modelProgress";
 import type { Revision } from "./session";
 import { anchorKey, BusinessEvidence, digest, location, type Packet } from "./businessEvidence";
+import { BusinessLookup, type LookupReceipt } from "./businessLookup";
 import { reviewRetry } from "./reviewRetry";
 import {
   askBusiness,
@@ -33,7 +34,12 @@ function receipt(p: Packet) {
   for (const { file, line } of p.lines.values()) (rows[file] ??= []).push(line);
   return { pairs, rows };
 }
-type Checked = BusinessAnswer & { sent?: ReturnType<typeof receipt>; fingerprint: string; stable?: string };
+type Checked = BusinessAnswer & {
+  lookup?: LookupReceipt;
+  sent?: ReturnType<typeof receipt>;
+  fingerprint: string;
+  stable?: string;
+};
 export type BusinessState = {
   version: 1;
   tasks: Record<string, Checked>;
@@ -43,6 +49,7 @@ export type BusinessState = {
   gaps: Record<string, string>;
   stalled?: Record<string, string>;
   supplemented?: string[];
+  reading?: Record<string, LookupReceipt>;
   deferred?: string[];
   read: string[];
   omitted: number;
@@ -205,6 +212,7 @@ export class BusinessRun {
       read: [...this.read],
       tasks: { ...this.state.tasks },
       gaps: { ...this.state.gaps },
+      reading: this.state.reading && { ...this.state.reading },
       stalled: this.stalled.size ? Object.fromEntries(this.stalled) : undefined,
       supplemented: this.supplemented.size ? [...this.supplemented] : undefined,
     };
@@ -233,6 +241,7 @@ export class BusinessRun {
         this.state.tasks[task.id] = this.reuse(item);
       }
     }
+    this.state.reading = { ...saved.reading };
     this.state.gaps = { ...saved.gaps };
     this.state.omitted = saved.omitted;
     this.stalled = new Map(Object.entries(saved.stalled ?? {}));
@@ -295,6 +304,11 @@ export class BusinessRun {
     });
   }
   private valid(item: Checked, p: Packet) {
+    if (item.lookup) {
+      const lookup = new BusinessLookup(this.evidence, this.revision.id);
+      if (!lookup.restore(item.lookup)) return false;
+      p = lookup.extend(p);
+    }
     const points = new Set([...p.lines.values()].map(location));
     const valid = (r: SourceRef) => points.has(location(r)) && r.endLine === r.line;
     return item.layer
@@ -351,6 +365,8 @@ export class BusinessRun {
         this.stalled.delete(task.id);
         if (!task.focus) this.state.omitted = packet.omitted;
         for (const ref of packet.lines.values()) this.read.add(ref.file);
+        if (cached.lookup)
+          for (const f of Object.keys(cached.sent?.rows ?? {})) if (this.evidence.sourceLines(f)) this.read.add(f);
         d.reusedTasks = (d.reusedTasks ?? 0) + 1;
         advanced = true;
       }
@@ -458,6 +474,8 @@ export class BusinessRun {
     const d: ModelDiagnostics = { startedAt: Date.now(), rounds: 0, retryCount: 0 };
     const checked = new Set<string>();
     const preparedPackets = new Map<string, Packet>();
+    const readers = new Map<string, BusinessLookup>();
+    const following = new Set<string>();
     const fails = new Map<string, number>(),
       repair = new Set<string>();
     const current = () => {
@@ -503,12 +521,22 @@ export class BusinessRun {
       const compact = (fails.get(id) ?? 0) >= 2;
       // The last packet may only contain evidence from the original packet.
       // A repaired answer must validate against the exact lines actually sent.
-      const sent = compact ? this.prepare(task, packet) : packet;
-      const message = focus
-        ? (this.state.gaps[id] ? "正在修正 · " : "正在核对 · ") + focus.node.title
-        : this.state.gaps[id]
-          ? "正在修正业务总图 · " + this.state.gaps[id]
-          : "正在归纳全局业务、关键判断与结果";
+      let reader = readers.get(id);
+      if (!reader) {
+        reader = new BusinessLookup(this.evidence, this.revision.id);
+        const pendingRead = this.state.reading?.[id];
+        if (pendingRead && !reader.restore(pendingRead)) throw Error("补读依据已变化，请重新分析。");
+        readers.set(id, reader);
+      }
+      const sent = reader.extend(compact ? this.prepare(task, packet) : packet);
+      const isRead = following.delete(id);
+      const message = isRead
+        ? "正在补读 · " + (focus?.node.title ?? "业务总图") + " · 第 " + reader.count + " 批"
+        : focus
+          ? (this.state.gaps[id] ? "正在修正 · " : "正在核对 · ") + focus.node.title
+          : this.state.gaps[id]
+            ? "正在修正业务总图 · " + this.state.gaps[id]
+            : "正在归纳全局业务、关键判断与结果";
       progress({ phase: "generating", message });
       // Show the packet as soon as it is prepared. It is not checkpointed
       // as a completed read until the provider has actually responded.
@@ -518,7 +546,7 @@ export class BusinessRun {
       const preview = this.report();
       preview.coverage!.prepared = prepared.size;
       d.rounds!++;
-      if (fails.get(id)) d.retryCount!++;
+      if (fails.get(id) && !isRead) d.retryCount!++;
       diagnostics?.({ ...d });
       publish(preview);
       let result;
@@ -537,6 +565,7 @@ export class BusinessRun {
             this.state.gaps[id],
             compact,
             session,
+            reader,
           );
         result =
           this.depth === undefined
@@ -569,6 +598,14 @@ export class BusinessRun {
       for (const ref of sent.lines.values()) this.read.add(ref.file);
       if (!focus) this.state.omitted = packet.omitted;
       try {
+        const requested = reader.request(result.content);
+        if (requested) {
+          d.toolCalls = (d.toolCalls ?? 0) + requested;
+          (this.state.reading ??= {})[id] = reader.receipt!;
+          following.add(id);
+          diagnostics?.({ ...d });
+          continue;
+        }
         const answer = parseBusiness(result.content, sent, focus);
         if (answer.missing) {
           if (focus && this.depth !== undefined && !fails.has(id)) {
@@ -577,7 +614,9 @@ export class BusinessRun {
           }
           throw Error("缺少依据 · " + answer.missing);
         }
-        this.state.tasks[id] = { ...answer, fingerprint, stable, sent: receipt(sent) };
+        this.state.tasks[id] = { ...answer, fingerprint, stable, sent: receipt(sent), lookup: reader.receipt };
+        if (this.state.reading) delete this.state.reading[id];
+        readers.delete(id);
         preparedPackets.delete(id);
         delete this.state.gaps[id];
         this.stalled.delete(id);

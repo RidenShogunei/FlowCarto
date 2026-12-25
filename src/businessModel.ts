@@ -11,6 +11,7 @@ import { canvasAnswer, type CanvasSession } from "./canvasSession";
 import type { SourceRef, ProjectLogicRole, ProjectLogicLink } from "./model";
 import { validatedContinuations } from "./businessResume";
 import type { ModelProgressListener } from "./modelProgress";
+import type { BusinessLookup } from "./businessLookup";
 import type { Packet } from "./businessEvidence";
 import { anchorKey, location, resultUseGuidance } from "./businessEvidence";
 import { projectGraphIssues, logicObject } from "./projectLogic";
@@ -144,9 +145,17 @@ export async function askBusiness(
   feedback?: string,
   compact = false,
   session?: CanvasSession,
+  lookup?: BusinessLookup,
 ) {
+  const messages = messagesFor(packet, focus, feedback, compact);
+  if (lookup) {
+    messages[0].content += "\n" + lookup.instructions;
+    messages[1].content += lookup.directory(
+      focus?.node.capability?.files ?? focus?.ancestors.find((n) => n.capability)?.capability?.files,
+    );
+  }
   const result = await canvasAnswer(profile, signal, progress, session, "build", {
-    messages: messagesFor(packet, focus, feedback, compact),
+    messages,
     formats: [{ type: "json_object" }],
     reasoningEffortNone: true,
   });

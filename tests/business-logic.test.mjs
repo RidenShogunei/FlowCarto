@@ -1744,3 +1744,146 @@ test("a Python constant updates locally without adding a module or rewriting the
   assert.equal(graph.layers.project.nodes[0].evidence[0].revision, 2);
   assert.equal(node.evidence[0].revision, 1);
 });
+
+test("a model can find a helper, inspect another file and cite only delivered rows, including after a pause", async (t) => {
+  const helper = [
+    "export function reserve(n:number) {",
+    "  if (n > stock) return false;",
+    "  return writeStock(stock-n);",
+    "}",
+    "const apiKey = 'never-send-this';",
+    "internalAdjustment();",
+  ].join("\n");
+  const files = { "order.ts": source, "warehouse.ts": helper, "excluded.ts": "const excludedMarker = true;" };
+  const answer = {
+    ...rules,
+    nodes: [
+      { ...rules.nodes[0], refs: ["F2:2"] },
+      { ...rules.nodes[1], refs: ["F2:3"] },
+    ],
+  };
+  const { profile, requests } = await provider(t, [
+    overview,
+    { lookup: [{ files: "warehouse" }, { find: "function reserve", context: 1 }] },
+    {
+      lookup: [{ file: "F2", start: 1, end: 5 }, { file: "../excluded.ts", start: 1 }, { find: "excludedMarker" }],
+    },
+    answer,
+  ]);
+  const make = (input, prev) =>
+    new BusinessRun(ready(3, input), ["order.ts", "warehouse.ts"], "test", { projectFiles: 3, files: 2 }, prev, 1);
+  const run = (agent, budget = 0) =>
+    agent.run(
+      profile,
+      new AbortController().signal,
+      () => {},
+      () => {},
+      undefined,
+      budget,
+    );
+  const paused = await run(make(files), 2);
+  assert.equal(paused.pauseReason, "round-budget");
+  const agent = make(files);
+  agent.restore(paused.report.business);
+  const { report, diagnostics } = await run(agent);
+  assert.equal(report.coverage.analysis.remainingTasks, 0);
+  assert.equal(diagnostics.retryCount, 0);
+  assert.equal(diagnostics.toolCalls, 3);
+  assert.equal(requests.length, 4);
+  assert.match(requests[1].messages[0].content, /lookup/);
+  assert.doesNotMatch(requests[1].messages[1].content, /reserve/);
+  assert.match(requests[2].messages[1].content, /F2:2 .*stock/);
+  assert.doesNotMatch(requests[2].messages[1].content, /writeStock/);
+  assert.match(requests[3].messages[1].content, /F2:3 .*writeStock/);
+  assert.doesNotMatch(JSON.stringify(requests), /never-send-this|hidden-test-value|const excludedMarker/);
+  const task = report.business.tasks["overview/guard"];
+  assert.equal(task.lookup.batches.length, 2);
+  assert.deepEqual(task.sent.rows["warehouse.ts"], [1, 2, 3, 4]);
+  assert.equal(task.layer.nodes[1].evidence[0].file, "warehouse.ts");
+  make(files).restore(report.business);
+  await run(make(files, report.business));
+  assert.equal(requests.length, 4);
+  assert.throws(
+    () => make({ ...files, "warehouse.ts": helper.replace("stock-n", "stock-n-1") }).restore(report.business),
+    /依据已变化|证据已变化/,
+  );
+});
+
+test("source requests are bounded, exclude unselected code and cannot manufacture refs", async (t) => {
+  const lookup = {
+    lookup: [
+      { file: "outside.ts", start: 1, end: 3 },
+      { find: "hidden-test-value" },
+      { file: "F1", start: 9, end: 9 },
+    ],
+  };
+  const { profile, requests } = await provider(t, [
+    overview,
+    lookup,
+    { ...rules, nodes: [{ ...rules.nodes[0], refs: ["F1:9"] }, rules.nodes[1]] },
+    lookup,
+    lookup,
+  ]);
+  const agent = new BusinessRun(
+    ready(1, { "order.ts": source, "outside.ts": "export function forbidden() {}" }),
+    ["order.ts"],
+    "test",
+    { projectFiles: 2, files: 1 },
+    undefined,
+    1,
+  );
+  const result = await agent.run(
+    profile,
+    new AbortController().signal,
+    () => {},
+    () => {},
+    undefined,
+    0,
+  );
+  assert.equal(result.report.coverage.analysis.remainingTasks, 1);
+  assert.ok(requests.length <= 5);
+  assert.doesNotMatch(JSON.stringify(requests), /forbidden|const apiKey/);
+  assert.equal(result.report.business.tasks["overview/guard"], undefined);
+});
+
+test("the fifth batch is refused, and changes to previously unseen search results invalidate cached answers", async (t) => {
+  const ask = (find) => ({ lookup: [{ find }] });
+  const { profile, requests } = await provider(t, [
+    overview,
+    ask("outOfStock"),
+    ask("function eligible"),
+    ask("return ship"),
+    ask("function order"),
+    ask("oneTooMany"),
+    rules,
+  ]);
+  const run = new BusinessRun(
+    ready(1, { "order.ts": source }),
+    ["order.ts"],
+    "test",
+    { projectFiles: 1, files: 1 },
+    undefined,
+    1,
+  );
+  const { report, diagnostics } = await run.run(
+    profile,
+    new AbortController().signal,
+    () => {},
+    () => {},
+    undefined,
+    0,
+  );
+  assert.equal(diagnostics.toolCalls, 4);
+  assert.match(requests[5].messages[0].content, /补读次数已用完/);
+  assert.equal(report.business.tasks["overview/guard"].lookup.batches.length, 4);
+  const hidden = source + "\n".repeat(50) + "outOfStock();";
+  const changed = new BusinessRun(
+    ready(2, { "order.ts": hidden }),
+    ["order.ts"],
+    "test",
+    { projectFiles: 1, files: 1 },
+    undefined,
+    1,
+  );
+  assert.throws(() => changed.restore(report.business), /证据已变化/);
+});

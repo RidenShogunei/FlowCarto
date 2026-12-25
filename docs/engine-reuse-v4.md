@@ -1,6 +1,6 @@
 # FlowCarto 4.0 核心分析引擎设计 · 优先复用现有引擎
 
-> **4.6.0 预览版已接入部分设计。** VS Code、Cursor 和 Codex 共用签名解析、可选的 Python 后台进程及实现路径面板。[实现范围与安装](analysis-engine.md)说明了使用限制。下文保留设计时的选型实验和验收计划。基线为 [FlowCarto 3.0.1](https://github.com/RidenShogunei/FlowCarto/tree/6ffbc3ba0a80a886dc1912dbf1197993ef347e9d)。本文把本地实验、拟采用的方案和仍需验证的判断分开列出。
+> **4.6.1 预览版已接入部分设计。** VS Code、Cursor 和 Codex 共用签名解析、可选的 Python 后台进程及实现路径面板。[实现范围与安装](analysis-engine.md)说明了使用限制。下文保留设计时的选型实验和验收计划。基线为 [FlowCarto 3.0.1](https://github.com/RidenShogunei/FlowCarto/tree/6ffbc3ba0a80a886dc1912dbf1197993ef347e9d)。本文把本地实验、拟采用的方案和仍需验证的判断分开列出。
 
 ## 1. 先做哪个决定
 

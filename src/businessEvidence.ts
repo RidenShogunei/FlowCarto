@@ -137,6 +137,12 @@ export class BusinessEvidence {
     }
     for (const port of this.facts.ports) weight(port.source, 79);
   }
+  fileId(file: string) {
+    return this.ids.get(file);
+  }
+  sourceLines(file: string): readonly string[] | undefined {
+    return sourceFile.test(file) ? this.content.get(file) : undefined;
+  }
   private nearFocus(f: Finding, focus: SourceRef[], owners: Set<string>) {
     if (
       focus.some(
