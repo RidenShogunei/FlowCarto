@@ -6,9 +6,9 @@ FlowCarto 提供 VSIX 和 Codex 两种安装包。VS Code、Cursor 和 Codex 的
 
 画布与 VS Code 共用「关键决策」。选择候选或判断可直接定位源码。只有手动点「AI 补充分析」才会为该项单独请求模型。
 
-4.6.1 预览版使用 `dist/flowcarto-codex-4.6.1.zip`。从新版入口打开画布时，旧服务会保存并退出，由新版服务接管。可选的 [Python 后台环境](analysis-engine.md) 与编辑器共用。「实现路径」即使在暂停智能更新时也能查看。
+从新版入口打开画布时，旧服务会保存并退出，由新版服务接管。可选的 [Python 后台环境](analysis-engine.md) 与编辑器共用。「实现路径」即使在暂停智能更新时也能查看。
 
-已发布的内测包可从这里获取。[下载 FlowCarto 3.0.1 内测版 Codex 安装包](https://github.com/RidenShogunei/FlowCarto/releases/download/v3.0.1-beta.1/flowcarto-codex-3.0.1.zip)。请解压 `flowcarto-codex-3.0.1.zip`，保留隐藏目录 `.agents`。GitHub 自动生成的 Source code 压缩包仅包含源码。
+[下载 FlowCarto 4.6.1 预览版 Codex 安装包](https://github.com/RidenShogunei/FlowCarto/releases/download/v4.6.1-beta.1/flowcarto-codex-4.6.1.zip)。解压 `flowcarto-codex-4.6.1.zip` 时请保留隐藏目录 `.agents`。GitHub 自动生成的 Source code 压缩包仅包含源码。
 
 需要支持 `codex plugin` 的 Codex、Node.js 22+ 和 Git。分析 Python 时还需要 Python 3.11+，Windows 使用 `python`，其他系统使用 `python3`。请在能读取本地项目的 Codex 会话中使用。
 

@@ -1,6 +1,6 @@
 # FlowCarto · 业务逻辑地图
 
-**开源内测版 · 4.6.1 预览**　[下载 3.0.1 内测包](https://github.com/RidenShogunei/FlowCarto/releases/tag/v3.0.1-beta.1) · [反馈问题](https://github.com/RidenShogunei/FlowCarto/issues/new/choose) · [使用指南](docs/guide.md) · [MIT](LICENSE)
+**开源内测版 · 4.6.1 预览**　[下载 4.6.1 内测包](https://github.com/RidenShogunei/FlowCarto/releases/tag/v4.6.1-beta.1) · [反馈问题](https://github.com/RidenShogunei/FlowCarto/issues/new/choose) · [使用指南](docs/guide.md) · [MIT](LICENSE)
 
 ![FlowCarto · 这次改动，影响哪条业务规则？](media/cover.jpg)
 
@@ -22,16 +22,16 @@ FlowCarto 用一张可编辑的架构图展示项目能力和协作关系。选�
 
 在「实现路径」里展开同一处调用，核对哪些实现仍能选择、条件在哪里、返回数据是否还会被本地筛选。三端共用同一套逻辑。[可选 Python 后台环境与限制](docs/analysis-engine.md)。
 
-本分支请[从源码构建](#从源码构建)，生成 `business-logic-workbench-4.6.1.vsix` 和 `dist/flowcarto-codex-4.6.1.zip`。下表保留已发布的 3.0.1 内测包。
+按使用环境下载 4.6.1 预览版安装包，也可以[从源码构建](#从源码构建)。
 
 Codex、VS Code 和 Cursor 共用架构画布。预览版在总图按逻辑和架构主题显示未读进度，点击「查看变化」查看规则、调用及影响。展开源码证据可逐处核对，再次修改的主题会重新亮起。架构定义保存在本机，支持导入和导出。
 
 | 使用环境 | 下载 | 安装方式 |
 | --- | --- | --- |
-| VS Code 1.100+ 或兼容的 Cursor | [business-logic-workbench-3.0.1.vsix](https://github.com/RidenShogunei/FlowCarto/releases/download/v3.0.1-beta.1/business-logic-workbench-3.0.1.vsix) | 扩展面板 → 更多操作 → 从 VSIX 安装 |
-| Codex | [flowcarto-codex-3.0.1.zip](https://github.com/RidenShogunei/FlowCarto/releases/download/v3.0.1-beta.1/flowcarto-codex-3.0.1.zip) | 解压时保留隐藏目录 `.agents`，按 [Codex 安装说明](docs/codex.md) 操作 |
+| VS Code 1.100+ 或兼容的 Cursor | [business-logic-workbench-4.6.1.vsix](https://github.com/RidenShogunei/FlowCarto/releases/download/v4.6.1-beta.1/business-logic-workbench-4.6.1.vsix) | 扩展面板 → 更多操作 → 从 VSIX 安装 |
+| Codex | [flowcarto-codex-4.6.1.zip](https://github.com/RidenShogunei/FlowCarto/releases/download/v4.6.1-beta.1/flowcarto-codex-4.6.1.zip) | 解压时保留隐藏目录 `.agents`，按 [Codex 安装说明](docs/codex.md) 操作 |
 
-两个安装包可独立使用，下载后可用 [SHA256SUMS](https://github.com/RidenShogunei/FlowCarto/releases/download/v3.0.1-beta.1/SHA256SUMS) 核对文件完整性。分析 Python 项目需 Python 3.11+。扩展 ID 沿用 `logic-workbench.business-logic-workbench`，可在旧版上直接升级。已打开的窗口请在方便时重载。
+两个安装包可独立使用，下载后可用 [SHA256SUMS](https://github.com/RidenShogunei/FlowCarto/releases/download/v4.6.1-beta.1/SHA256SUMS) 核对文件完整性。分析 Python 项目需 Python 3.11+。扩展 ID 沿用 `logic-workbench.business-logic-workbench`，可在旧版上直接升级。已打开的窗口请在方便时重载。
 
 > **源码与费用**　仅查看本地模块和调用关系无需模型。新项目默认关闭智能更新。手动分析、启用智能更新或开启改动解读后，所选模型可能收到项目说明、源码片段和改动，可能产生费用。本机 CLI 也可能联网。请先确认分析范围和服务商，妥善保管含源码的缓存和导出文件。
 
@@ -71,10 +71,10 @@ Codex、VS Code 和 Cursor 共用架构画布。预览版在总图按逻辑和�
 
 修改源码后可用 `npm run format` 统一 TypeScript、样式和 JavaScript 脚本的格式。`npm run check` 同时检查格式、类型和测试。
 
-需要 Node.js 22.18+、npm、Git 和 Python 3.11+，请确保 `python` 可用。下方命令克隆公开主分支。构建本地预览版时，请在对应的源码目录从 `npm ci` 开始执行。
+需要 Node.js 22.18+、npm、Git 和 Python 3.11+，请确保 `python` 可用。下方命令检出与安装包对应的 4.6.1 预览版源码。已有该版本源码时，从 `npm ci` 开始执行。
 
 ```sh
-git clone https://github.com/RidenShogunei/FlowCarto.git
+git clone --branch v4.6.1-beta.1 https://github.com/RidenShogunei/FlowCarto.git
 cd FlowCarto
 npm ci
 npm run check
