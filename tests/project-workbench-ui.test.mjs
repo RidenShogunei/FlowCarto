@@ -822,3 +822,40 @@ test("the editor keeps counts and specific pause, cancellation and failure reaso
   assert.match(render({ status: "cancelled" }), /已取消.*2\/5.*本轮分析已取消/);
   assert.match(render({ status: "failed" }), /分析失败.*2\/5.*未能完成/);
 });
+
+test("a quiet shared overview keeps controls discoverable without expanded counts or empty change queues", () => {
+  const modules = [
+    {
+      id: "orders",
+      title: "处理订单",
+      rule: "核对库存后下单",
+      evidence: [],
+      capability: { key: "orders", files: ["order.ts"] },
+    },
+  ];
+  const layer = {
+    title: "订单",
+    nodes: modules,
+    edges: [],
+    business: true,
+    architecture: { unassigned: [], paths: [] },
+  };
+  const atlas = { revision: 2, project: true, generation: "stable", layers: { project: layer } };
+  const html = renderToStaticMarkup(
+    createElement(instance.exports.BusinessCanvas, {
+      active: true,
+      api: noop,
+      jump: noop,
+      snapshot: { revision: 2, files: [], project: "Orders" },
+      view: { enabled: true, rounds: 1, tasks: 1, verified: 1, atlas },
+    }),
+  );
+  assert.match(html, /业务架构/);
+  assert.match(html, /处理订单/);
+  assert.match(html, /暂停 AI/);
+  assert.match(html, /分析详情与操作/);
+  assert.doesNotMatch(
+    html,
+    /建图请求|原样发送改动|开始新一轮|变化概览|审阅 AI 分支|审阅待定位改动|已读 0|建图完成/,
+  );
+});

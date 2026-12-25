@@ -113,14 +113,13 @@ export function CanvasSidebar({
                     <strong>{m.title}</strong>
                     <small>{m.files} 个文件</small>
                   </span>
-                  <small>{m.summary}</small>
                 </button>
               ))}
             </details>
           )}
           {!outline.modules.length && !q && <p>暂无架构模块，可先查看源码和调用。</p>}
           {files.length > 0 && (
-            <details open>
+            <details open={!!q || !modules.length}>
               <summary>源码文件 · {files.length}</summary>
               {files.slice(0, limit).map((f) => (
                 <div key={f.path}>

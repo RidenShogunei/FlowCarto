@@ -358,8 +358,8 @@ async function monitor(root: string) {
         if (action === "shutdown") {
           closing = true;
           ai.evidenceQueue?.dispose();
-          ai.pause(false);
-          await Promise.all([cache.flush(), index.flush()]);
+          const shutdown = ai.shutdown();
+          await Promise.all([cache.flush(), index.flush(), shutdown]);
           process.exit(0);
         } else if (action === "clear") {
           resume = undefined;

@@ -7,7 +7,7 @@ import {
   type Architecture,
 } from "./capabilityDiscovery";
 import type { ModelProfile } from "./modelCompletion";
-import { modelConnection } from "./modelCompletion";
+import { canvasAnswer, type CanvasSession } from "./canvasSession";
 import type { SourceRef, ProjectLogicRole, ProjectLogicLink } from "./model";
 import { validatedContinuations } from "./businessResume";
 import type { ModelProgressListener } from "./modelProgress";
@@ -143,19 +143,15 @@ export async function askBusiness(
   focus?: Focus,
   feedback?: string,
   compact = false,
+  session?: CanvasSession,
 ) {
-  const connection = modelConnection(profile, signal, progress, "analysis");
-  try {
-    const result = await connection.complete({
-      messages: messagesFor(packet, focus, feedback, compact),
-      formats: [{ type: "json_object" }],
-      reasoningEffortNone: true,
-    });
-    signal.throwIfAborted();
-    return result;
-  } finally {
-    connection.dispose();
-  }
+  const result = await canvasAnswer(profile, signal, progress, session, "build", {
+    messages: messagesFor(packet, focus, feedback, compact),
+    formats: [{ type: "json_object" }],
+    reasoningEffortNone: true,
+  });
+  signal.throwIfAborted();
+  return result;
 }
 
 type Row = Record<string, unknown>;

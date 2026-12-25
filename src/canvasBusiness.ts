@@ -1,3 +1,4 @@
+import { CanvasSession } from "./canvasSession";
 import { EvidenceQueue } from "./evidenceWorker";
 import { localChanges, projectRules, ruleEdits, type RuleEdit } from "./canvasRules";
 import { randomUUID } from "node:crypto";
@@ -83,7 +84,15 @@ export class CanvasBusiness {
   private draftRevision?: Revision;
   private request?: AbortController;
   private timer?: NodeJS.Timeout;
+  private readonly session = new CanvasSession();
   private watch: BusinessWatch;
+  async shutdown() {
+    this.pause(false);
+    await this.session.settled();
+  }
+  private makeWatch() {
+    return new BusinessWatch(() => this.refreshNotes(), this.delay, undefined, undefined, this.session);
+  }
   private state: BusinessView = { enabled: false, rounds: 0, verified: 0, tasks: 0 };
   private started?: Revision;
   private depth = 1;
@@ -100,7 +109,7 @@ export class CanvasBusiness {
     engine?: { root: string; analyzer: string },
   ) {
     if (engine) this.evidenceQueue = new EvidenceQueue(engine.root, engine.analyzer, () => this.emit());
-    this.watch = new BusinessWatch(() => this.refreshNotes(), delay);
+    this.watch = this.makeWatch();
   }
   get evidence() {
     return this.shown?.files;
@@ -124,6 +133,7 @@ export class CanvasBusiness {
             )
           : undefined,
       fullSource: this.watch.fullSource,
+      session: this.session.status,
       changes: this.watch.state ?? this.early,
       depth: this.depth,
     };
@@ -220,10 +230,11 @@ export class CanvasBusiness {
     this.emit();
   }
   clear() {
+    this.session.reset();
     this.evidenceQueue?.cancelReview();
     this.stopBuild();
     this.watch.cancel();
-    this.watch = new BusinessWatch(() => this.refreshNotes(), this.delay);
+    this.watch = this.makeWatch();
     this.automatic = false;
     this.architectureBaseline = undefined;
     this.stamp = undefined;
@@ -332,6 +343,7 @@ export class CanvasBusiness {
     this.state.busy = undefined;
   }
   pause(explicit = true) {
+    this.session.reset();
     this.evidenceQueue?.cancelReview();
     if (explicit) this.automatic = false;
     this.state.paused = explicit;
@@ -395,6 +407,7 @@ export class CanvasBusiness {
       this.stopBuild();
       this.state.architectureRefresh = undefined;
       this.watch.cancel();
+      this.session.reset();
     }
     this.evidenceQueue?.schedule(revision, selection, this.watch.roundSource ?? this.watch.baseline);
     if (this.started && !this.initial) {
@@ -706,6 +719,7 @@ export class CanvasBusiness {
           this.state.retries = d.retryCount;
         },
         0,
+        this.session,
       );
       if (!current()) return;
       const report = result.report;

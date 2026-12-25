@@ -5,7 +5,7 @@ description: Open an interactive live code canvas (实时画布、模型设置�
 
 # FlowCarto
 
-Use 架构总览 to open a module. Select a business step to inspect its 源码依据. 展开流程图 shows the underlying steps and conditions. Follow neighboring modules to trace handoffs. 审阅本模块 opens changes for review. 完整连线 shows the full graph, including inferred branches.
+Use the 业务架构 overview to open a module. 图层 opens business paths, gaps and implementation evidence. 更多 opens analysis details and round controls. 查看变化 opens the change review. Select a business step to inspect its 源码依据. 展开流程图 shows the underlying steps and conditions. Follow neighboring modules to trace handoffs. 审阅本模块 opens changes for review. 完整连线 shows the full graph, including inferred branches.
 
 The live canvas includes 关键决策 below 实现路径. Distinguish candidate callers from verified dependencies and estimated explanation coverage from task completion. AI 补充分析 sends filtered nearby source to the selected model only on an explicit request and leaves the saved map unchanged.
 
@@ -13,7 +13,7 @@ The live canvas includes 关键决策 below 实现路径. Distinguish candidate 
 
 For an interactive, live or drill-down request, use Node 22+ to run `node "<skill-dir>/scripts/canvas.cjs" "<absolute project root>" --start` once. Resolve the script beside this installed SKILL.md. Watch the requested project only. When an existing canvas for that root is already visible, use it.
 
-Open the returned loopback URL including its fragment in the visible Codex in-app browser if available, verify the project title and mark the tab as a deliverable. Otherwise give the user the local link. The fragment grants local read access to project source. Do not publish or forward it. Use the live page instead of substituting a diagram. Changes are relative to opening the canvas and reflect saved files only. Stop via 停止监听 when requested. The default source view runs locally without a model.
+Open the returned loopback URL including its fragment in the visible Codex in-app browser if available, verify the project title and mark the tab as a deliverable. Otherwise give the user the local link. The fragment grants local read access to project source. Do not publish or forward it. Use the live page instead of substituting a diagram. Changes are relative to opening the canvas and reflect saved files only. To stop when requested, click the live status beside the project name, then 确认停止项目监听. The default source view runs locally without a model.
 
 For model configuration, open 模型设置 on a current canvas. It supports Codex CLI, GitHub Copilot CLI, Claude Code, OpenCode 1.x and custom OpenAI-compatible Chat Completions APIs. The choice is per project and independent of the conversation model. Do not request credentials in chat. Let users enter API keys in the password field. Testing uses a built-in sample and may incur charges. Changed settings pause AI, with the old map available for inspection. After installing an update, open the canvas from the current installed script. A newer launcher retires the old project service after it saves, then restores the canvas.
 
@@ -23,7 +23,7 @@ The canvas restores the last local map, depth and accepted change notes for the 
 
 The source index and syntax trees are cached per project. Check 本地解析 and 复用 after indexing. A warm restart can reuse the index without parsing files. Distinguish local parsing, cross-file linking and model calls. On an affected edge, read the original condition and the separate diff before interpreting its effect. Clearing the current map also removes the project index.
 
-Check the business map revision against the current revision before describing an updated rule. For a new architecture, use 架构偏好 before analysis or 编辑架构 to preview local module and constraint edits. An existing flow map remains readable. Upgrading it can send a new model request. Select a path to highlight its modules. Click a module, then a decision or edge, then inspect its source evidence. Use 业务变化 to distinguish actual changed lines from possible downstream effects. Distinguish local rule updates from completed AI commentary. The initial run covers the overview and core branches. Report deferred branches separately from failures. Use 再展开一层 or 深入核对全部 for requested deeper analysis. Report any gaps or analysis in progress. Never infer completion from a static graph.
+Check the business map revision against the current revision before describing an updated rule. For a new architecture, use 架构偏好 before analysis or 更多 → 编辑架构 to preview local module and constraint edits. An existing flow map remains readable. Upgrading it can send a new model request. Select a path to highlight its modules. Click a module, then a decision or edge, then inspect its source evidence. Use 业务变化 to distinguish actual changed lines from possible downstream effects. Distinguish local rule updates from completed AI commentary. The initial run covers the overview and core branches. Report deferred branches separately from failures. Use 再展开一层 or 深入核对全部 for requested deeper analysis. Report any gaps or analysis in progress. Never infer completion from a static graph.
 
 ## One-time analysis
 

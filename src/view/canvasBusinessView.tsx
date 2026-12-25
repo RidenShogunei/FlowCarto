@@ -1,3 +1,4 @@
+import { CanvasDialog } from "./canvasDialog";
 import { logicChanges, logicSummary } from "./logicChanges";
 import { LogicReview } from "./logicReview";
 import { mapData } from "./mapData";
@@ -238,6 +239,11 @@ export function BusinessCanvas({
   const [names, go] = useState<Anchor[]>([]);
   const [panel, show] = useState<Panel>();
   const [problem, fail] = useState("");
+  const [details, inspect] = useState(false);
+  const closeDetails = () => {
+    inspect(false);
+    askClear(false);
+  };
   const [confirmClear, askClear] = useState(false);
   const [allChanges, showAll] = useState(false);
   const cameras = useRef(new Map<string, Camera>());
@@ -292,6 +298,7 @@ export function BusinessCanvas({
     return () => window.removeEventListener("keydown", listener);
   });
   const action = async (op: string) => {
+    if (op !== "source/full" && op !== "source/filtered") closeDetails();
     fail("");
     try {
       const response = await api("/business/" + op, "POST");
@@ -368,103 +375,232 @@ export function BusinessCanvas({
       {view.previousModel ? "沿用原图并启用新模型" : atlas ? "恢复智能更新" : "启用 AI 业务图"}
     </button>
   );
+  const hasMap = !!(layer && atlas);
+  const architecture = path === "project" && !!layer?.architecture;
+  const showProgress =
+    !hasMap ||
+    busy ||
+    retry ||
+    waiting ||
+    view.previousModel ||
+    view.retryBuild ||
+    view.error ||
+    view.architectureRefresh?.phase === "waiting" ||
+    view.architectureRefresh?.phase === "superseded" ||
+    reviewing?.status === "failed";
+  const mapped = view.localBase ?? atlas?.revision;
+  const versionGap = mapped !== undefined && mapped !== snapshot.revision;
   const status = (
     <div className="fc-business-status">
-      <span className={enabled ? "fc-on" : ""}>{enabled ? "智能更新已开启" : "智能更新已暂停"}</span>
-      {!reading && reviewing?.status !== "failed" && !!shownProgress?.total && (
-        <span>
-          {allChanges && full?.round ? "累计 " : ""}AI 已解读改动 {shownProgress.done}/{shownProgress.total}
+      {hasMap && !showProgress && (versionGap || atlas.partial || build.tone === "attention") && (
+        <span className="fc-coverage" title={build.reason}>
+          {versionGap ? (view.localBase !== undefined ? "结构" : "业务图") + " R" + mapped : "部分覆盖"}
+          {versionGap && atlas.partial && " · 部分覆盖"}
         </span>
       )}
+      {hasMap && !showProgress && (reading || snapshot.indexing) && (
+        <span role="status">
+          {snapshot.indexing ? "索引中" : "解读中"}
+          {reading && progress?.total ? " " + progress.done + "/" + progress.total : ""}
+        </span>
+      )}
+      {view.fullSource && <span className="fc-coverage">原样发送中</span>}
       {enabled && !waiting && reviewing?.status === "failed" && (
         <button onClick={() => void action("retry")}>重试未完成项</button>
       )}
-      {view.previousModel && <span>已保留业务图和分析进度 · 新配置为 {modelLabel}</span>}
-      {atlas && (
-        <span>
-          {layer?.architecture ? "架构依据" : "业务图"} R{view.localBase ?? atlas.revision}
-          {atlas.partial && "（部分覆盖）"}
-          {(view.localBase ?? atlas.revision) !== snapshot.revision && " · 当前源码 R" + snapshot.revision}
-        </span>
-      )}
+      {!enabled && atlas && (snapshot.indexing || !enable) && <span>AI 已暂停</span>}
       {enabled ? (
-        <button onClick={() => void action("pause")}>暂停 AI</button>
+        <button aria-label="暂停 AI" title="智能更新已开启，点击暂停 AI" onClick={() => void action("pause")}>
+          <i aria-hidden="true" />
+          暂停 AI
+        </button>
       ) : (
         atlas && !snapshot.indexing && enable
       )}
-      {control}
-      <details className="fc-more">
-        <summary>分析详情与操作</summary>
-        <div>
-          {view.cachedAt && (
-            <span title={new Date(view.cachedAt).toLocaleString()}>
-              {view.restored ? "已从本地恢复" : "已保存到本地"}
-              {view.imported ? " · 2.3 历史图" : ""}
-            </span>
-          )}
-
-          {snapshot.index && (
-            <span title={snapshot.index.parsed.join("、")}>
-              本地解析 {snapshot.index.parsed.length} · 复用 {snapshot.index.reused}
-            </span>
-          )}
-
-          {progress && !!reviewing?.items.length && (
-            <span>
-              本批 {progress.active.length} 处 · {reviewing.items.length - progress.total} 处仅本地核对
-              {!!progress.superseded && !progress.active.length && " · 上一批已过期，等待收尾"}
-            </span>
-          )}
-          {progress?.lastBatch && <ReviewDetails time={progress.lastBatch} />}
-          {view.localBase !== undefined && <span>本地规则已更新 · 沿用 R{view.localBase} 结构</span>}
-          {enabled && !waiting && (
-            <>
-              {atlas && !busy && !retry && (
-                <button onClick={() => void action("review")}>
-                  {atlas.layers.project?.architecture ? "重新核对" : "升级为架构图"}
-                </button>
-              )}
-              {atlas && !busy && !!view.deferred && (
-                <>
-                  <button onClick={() => void action("next")}>再展开一层 · {view.deferred}</button>
-                  <button title="逐层调用模型，可能消耗较多额度" onClick={() => void action("all")}>
-                    深入核对全部
-                  </button>
-                </>
-              )}
-            </>
-          )}
-          {view.cachedAt &&
-            !snapshot.indexing &&
-            (confirmClear ? (
-              <>
-                <button
-                  onClick={() => {
-                    askClear(false);
-                    void action("clear");
-                  }}
-                >
-                  确认清除三端共享图和项目索引并暂停 AI
-                </button>
-                <button onClick={() => askClear(false)}>取消</button>
-              </>
-            ) : (
-              <button onClick={() => askClear(true)}>清除本地图</button>
-            ))}
-        </div>
-      </details>
+      <button
+        title="分析详情与操作"
+        aria-label="更多 · 分析详情与操作"
+        aria-haspopup="dialog"
+        onClick={() => inspect(true)}
+      >
+        更多
+      </button>
     </div>
   );
   const notice = (
     <>
       {alert && <div role="alert">{alert}</div>}
-      {!!view.gaps?.length && (
-        <details className="fc-gaps">
-          <summary>待核对 · {view.gaps.length}</summary>
-          {view.gaps.map((g, i) => (
-            <p key={i}>{g}</p>
-          ))}
-        </details>
+      {details && active && (
+        <CanvasDialog title="分析详情与操作" close={closeDetails}>
+          <section>
+            <strong>
+              {modelLabel} · {enabled ? "智能更新已开启" : "智能更新已暂停"}
+            </strong>
+            <p>
+              {build.title}
+              {build.reason && " · " + build.reason}
+            </p>
+            {atlas && (
+              <p>
+                业务图 R{mapped} · 当前源码 R{snapshot.revision}
+                {atlas.partial && " · 部分覆盖"}
+              </p>
+            )}
+            {view.previousModel && <p>已保留业务图和分析进度，等待确认新配置。</p>}
+            <div>
+              {view.session && (
+                <span>
+                  {view.session === "single"
+                    ? "Codex 单次调用"
+                    : view.session === "delta"
+                      ? "Codex 已复用改动上下文"
+                      : "Codex 会话已就绪"}
+                </span>
+              )}
+              {!!view.retries && <span>已重试 {view.retries} 次</span>}
+              {view.tasks > 0 && (
+                <span>
+                  已核对 {view.verified}/{view.tasks} 项
+                </span>
+              )}
+              <span>建图请求 {view.rounds} 次</span>
+              {view.total !== undefined && (
+                <span>
+                  已读 {view.files}/{view.total} 个文件
+                </span>
+              )}
+              {view.cachedAt && (
+                <span title={new Date(view.cachedAt).toLocaleString()}>
+                  {view.restored ? "已从本地恢复" : "已保存到本地"}
+                  {view.imported ? " · 2.3 历史图" : ""}
+                </span>
+              )}
+
+              {snapshot.index && (
+                <span title={snapshot.index.parsed.join("、")}>
+                  本地解析 {snapshot.index.parsed.length} · 复用 {snapshot.index.reused}
+                </span>
+              )}
+            </div>
+            {!!view.gaps?.length && (
+              <details className="fc-gaps">
+                <summary>待核对 · {view.gaps.length}</summary>
+                {view.gaps.map((g, i) => (
+                  <p key={i}>{g}</p>
+                ))}
+              </details>
+            )}
+            <div>
+              {control}
+              {enabled && !waiting && (
+                <>
+                  {atlas && !busy && !retry && (
+                    <button onClick={() => void action("review")}>
+                      {atlas.layers.project?.architecture ? "重新核对" : "升级为架构图"}
+                    </button>
+                  )}
+                  {atlas && !busy && !!view.deferred && (
+                    <>
+                      <button onClick={() => void action("next")}>再展开一层 · {view.deferred}</button>
+                      <button title="逐层调用模型，可能消耗较多额度" onClick={() => void action("all")}>
+                        深入核对全部
+                      </button>
+                    </>
+                  )}
+                </>
+              )}
+            </div>
+          </section>
+          {atlas && (
+            <section>
+              <strong>
+                {allChanges && full?.round ? "累计" : "本轮"}变化 · R{changes?.base ?? atlas.revision} → R
+                {snapshot.revision}
+              </strong>
+              <div>
+                <span>
+                  {changes?.files ?? 0} 个文件 · {items.length} 处差异
+                </span>
+                {!!shownProgress?.total && (
+                  <span>
+                    AI 已解读改动 {shownProgress.done}/{shownProgress.total}
+                  </span>
+                )}
+                {progress && !!reviewing?.items.length && (
+                  <span>
+                    本批 {progress.active.length} 处 · {reviewing.items.length - progress.total} 处仅本地核对
+                    {!!progress.superseded && !progress.active.length && " · 上一批已过期，等待收尾"}
+                  </span>
+                )}
+                {progress?.lastBatch && <ReviewDetails time={progress.lastBatch} />}
+                {view.localBase !== undefined && <span>本地规则已更新 · 沿用 R{view.localBase} 结构</span>}
+              </div>
+              <div>
+                <button
+                  onClick={() => {
+                    closeDetails();
+                    show({ kind: "changes" });
+                  }}
+                >
+                  查看业务变化
+                </button>
+                {full?.round && (
+                  <button
+                    onClick={() => {
+                      showAll(!allChanges);
+                      closeDetails();
+                    }}
+                  >
+                    {allChanges ? "返回本轮" : "查看累计变化"}
+                  </button>
+                )}
+                <button
+                  title="从当前源码开始新一轮，已有改动仍可在累计中查看"
+                  disabled={
+                    waiting ||
+                    !reviewing?.items.length ||
+                    reviewing.index !== "ready" ||
+                    reviewing.incomplete ||
+                    snapshot.indexing
+                  }
+                  onClick={() => void action("round/" + snapshot.revision)}
+                >
+                  开始新一轮
+                </button>
+              </div>
+            </section>
+          )}
+          <section>
+            <label title="本次会话向当前模型原样发送入选的变更行和邻近源码，可能包含凭据。切换模型后关闭。">
+              <input
+                type="checkbox"
+                checked={!!view.fullSource}
+                onChange={(e) => void action(e.target.checked ? "source/full" : "source/filtered")}
+              />
+              原样发送改动
+            </label>
+            <p>开启后会把入选的变更行和邻近源码原样发给模型，可能包含凭据。切换模型后关闭。</p>
+            <div>
+              {view.cachedAt &&
+                !snapshot.indexing &&
+                (confirmClear ? (
+                  <>
+                    <button
+                      onClick={() => {
+                        askClear(false);
+                        void action("clear");
+                      }}
+                    >
+                      确认清除三端共享图和项目索引并暂停 AI
+                    </button>
+                    <button onClick={() => askClear(false)}>取消</button>
+                  </>
+                ) : (
+                  <button onClick={() => askClear(true)}>清除本地图</button>
+                ))}
+            </div>
+          </section>
+        </CanvasDialog>
       )}
     </>
   );
@@ -585,76 +721,55 @@ export function BusinessCanvas({
       ? mapData(moduleProjection(root, design ?? emptyDesign(), changes), items).modules
       : [];
   const groups = logicChanges(items, modules);
-  const first = groups[0];
   return (
     <>
-      {strip}
-      <div className="fc-location">
-        <nav aria-label="业务层级">
-          {steps.length > 1 && (
-            <button className="fc-up" title="返回上一级（Esc）" onClick={up}>
-              ← 返回上一级
+      {showProgress && strip}
+      {!architecture && (
+        <div className="fc-location">
+          <nav aria-label="业务层级">
+            {steps.length > 1 && (
+              <button className="fc-up" title="返回上一级（Esc）" onClick={up}>
+                ← 返回上一级
+              </button>
+            )}
+            {steps.map((step, i) => (
+              <button
+                key={step.path}
+                onClick={() => {
+                  if (!i) return overview();
+                  go(names.slice(0, i));
+                  show(undefined);
+                }}
+              >
+                {i ? " / " : ""}
+                {i === 0 && steps.length > 1 && atlas.layers.project.architecture ? "架构总览" : step.title}
+              </button>
+            ))}
+          </nav>
+          {items.length > 0 && (
+            <button className="fc-summary" title={logicSummary(groups)} onClick={() => show({ kind: "changes" })}>
+              业务变化 · {groups.length}
             </button>
           )}
-          {steps.map((step, i) => (
-            <button
-              key={step.path}
-              onClick={() => {
-                if (!i) return overview();
-                go(names.slice(0, i));
-                show(undefined);
-              }}
-            >
-              {i ? " / " : ""}
-              {i === 0 && steps.length > 1 && atlas.layers.project.architecture ? "架构总览" : step.title}
-            </button>
-          ))}
-        </nav>
-        {status}
-      </div>
+          {status}
+        </div>
+      )}
       {notice}
-      <div className="fc-round">
-        <button
-          className="fc-overview"
-          title={"查看逻辑与架构变化 · " + (changes?.files ?? 0) + " 个文件 · " + items.length + " 处源码差异"}
-          onClick={() => show({ kind: "changes" })}
-        >
-          <b>
-            {allChanges && full?.round ? "累计" : "本轮"} R{changes?.base ?? atlas.revision} → R{snapshot.revision}{" "}
-            · {logicSummary(groups)}
-          </b>
-          <span>{first?.points[0] || first?.title || "查看业务变化 ›"}</span>
-        </button>
-        {full?.round && (
-          <button onClick={() => showAll(!allChanges)}>{allChanges ? "返回本轮" : "查看累计变化"}</button>
-        )}
-        <button
-          title="从当前源码开始新一轮，已有改动仍可在累计中查看"
-          disabled={
-            waiting ||
-            !reviewing?.items.length ||
-            reviewing.index !== "ready" ||
-            reviewing.incomplete ||
-            snapshot.indexing
-          }
-          onClick={() => void action("round/" + snapshot.revision)}
-        >
-          开始新一轮
-        </button>
-        <label title="本次会话向当前模型原样发送入选的变更行和邻近源码，可能包含凭据。切换模型后关闭。">
-          <input
-            type="checkbox"
-            checked={!!view.fullSource}
-            onChange={(e) => void action(e.target.checked ? "source/full" : "source/filtered")}
-          />
-          原样发送改动
-        </label>
-      </div>
       {!layer.architecture && path === "project" && (
         <EvidencePanel supplement={supplement} report={view.evidenceReport} locate={jump} />
       )}
       <div className="fc-body">
         <LogicPlot
+          canvasTools={
+            architecture ? (
+              <>
+                {full?.round && (
+                  <button onClick={() => showAll(!allChanges)}>{allChanges ? "返回本轮" : "查看累计变化"}</button>
+                )}
+                {status}
+              </>
+            ) : undefined
+          }
           key={visit + ":" + path}
           projectLayer={atlas.layers.project}
           childLayer={(index) => atlas.layers[path + "/" + index]}

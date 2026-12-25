@@ -185,7 +185,7 @@ button.am-path:hover {
   .am-head {
     row-gap: 4px;
   }
-  .am-head strong {
+  .am-head strong:not(.am-home) {
     width: 100%;
   }
   .am-head select {
@@ -248,13 +248,13 @@ button.am-path:hover {
   border: none;
   color: var(--ink);
   padding-left: 2px;
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 650;
 }
 .am-top select {
   max-width: min(200px, 43%);
 }
-.am-top span {
+.am-top > span {
   max-width: 43%;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -264,9 +264,44 @@ button.am-path:hover {
   font-size: 12px;
   flex: none;
 }
+.am-head.am-top .am-review-link {
+  color: var(--accent);
+  background: var(--accent-well);
+  border-color: transparent;
+  font-weight: 600;
+}
+.am > .am-head {
+  padding: 4px 0;
+}
 .am-spacer {
   flex: 1;
 }
 .am[data-full="false"] > .am-detail {
   flex-shrink: 0;
+}
+
+.am-head .am-layers[aria-expanded="true"] {
+  color: var(--accent);
+  background: var(--accent-well);
+}
+.am-head.am-extras:empty {
+  display: none;
+}
+.am-head.am-extras {
+  padding: 0;
+}
+.am-head.am-extras select {
+  max-width: 100%;
+}
+@container (max-width:520px) {
+  .am-top .am-home {
+    margin-right: 0;
+  }
+  .am .am-head.am-top {
+    gap: 4px;
+  }
+  .am-top .fc-business-status {
+    margin-left: auto;
+    gap: 3px;
+  }
 }

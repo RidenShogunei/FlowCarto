@@ -1,9 +1,12 @@
 .mo-home {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) clamp(254px, 28%, 355px);
+  grid-template-columns: minmax(0, 1fr);
   min-height: 0;
   flex: 1;
   font-size: 13px;
+}
+.mo-home[data-expanded="true"] {
+  grid-template-columns: minmax(0, 1fr) clamp(254px, 28%, 355px);
 }
 .mo-home button {
   background: none;
@@ -32,16 +35,31 @@
   container-type: inline-size;
 }
 .mo-title {
+  min-height: 27px;
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
+  align-items: center;
+  justify-content: space-between;
   gap: 4px 16px;
   color: var(--muted);
   font-size: 12px;
 }
-.mo-title h2 {
-  font-size: 23px;
-  letter-spacing: -0.04em;
+.mo-home .mo-toggle {
+  color: var(--accent);
+  padding: 4px 8px;
+  border-radius: 6px;
+}
+.mo-toggle:hover,
+.mo-toggle[aria-expanded="true"] {
+  background: var(--accent-well);
+}
+.mo-main {
+  width: 100%;
+  max-width: 1320px;
+  margin-inline: auto;
+}
+.mo-home .mo-node[data-unread="true"]:not([aria-current="true"]) {
+  border-color: color-mix(in srgb, var(--accent) 46%, var(--rule));
 }
 .mo-graph {
   position: relative;
@@ -114,6 +132,17 @@
   line-height: 1.5;
   overflow: hidden;
   overflow-wrap: anywhere;
+}
+.mo-node .mo-summary {
+  display: block;
+  min-width: 0;
+}
+.mo-node .mo-summary:has(.mo-update) small {
+  -webkit-line-clamp: 1;
+}
+.mo-node .mo-summary small.mo-update {
+  color: var(--accent);
+  font-weight: 600;
 }
 .mo-node svg {
   flex: none;
@@ -247,13 +276,19 @@
   border-bottom: 1px solid var(--rule);
 }
 @container fusion (max-width:935px) {
-  .mo-home {
-    display: block;
+  .mo-home[data-expanded="true"] {
+    display: flex;
+    flex-direction: column-reverse;
+    overflow: hidden;
+  }
+  .mo-home[data-expanded="true"] .mo-main {
+    flex: 1;
     overflow: auto;
   }
-  .mo-main,
-  .mo-stats {
-    overflow: visible;
+  .mo-home[data-expanded="true"] .mo-stats {
+    max-height: 40%;
+    overflow: auto;
+    flex-shrink: 0;
   }
   .mo-stats {
     border: 0;
@@ -261,6 +296,9 @@
   }
 }
 @container (max-width:480px) {
+  .mo-hint {
+    display: none;
+  }
   .mo-home .mo-node {
     padding: 10px;
   }

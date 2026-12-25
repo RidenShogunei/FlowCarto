@@ -51,6 +51,14 @@ export const changeTitle = (c: BusinessChange) => c.explanation?.title || c.fact
 export const changeLine = (c: BusinessChange) => c.after?.line ?? c.before?.line ?? 1;
 export const changeKind = { added: "新增", removed: "删除", edited: "修改", unavailable: "不可读" };
 export const isUnread = (review: Review, c: BusinessChange) => ["new", "again"].includes(review.status(c));
+// A specific change stays separate from the module's enduring responsibility.
+export function latestChange(module: MapModule, review: Review) {
+  const recent = module.items.reduce<BusinessChange | undefined>(
+    (last, item) => (isUnread(review, item) && (!last || item.touched > last.touched) ? item : last),
+    undefined,
+  );
+  return recent?.explanation?.what || recent?.fact?.caption || recent?.fact?.summary;
+}
 // Keep the projected indices for drill-down. Branch edges describe AI hypotheses,
 // never replace them with dependencies between their endpoints.
 export function mapData(

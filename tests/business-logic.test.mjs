@@ -1722,3 +1722,25 @@ test("restored architectures wait for a ready index, rebuild verified structural
   canvas.resumeFollowing();
   assert.equal(canvas.view.enabled, false);
 });
+
+test("a Python constant updates locally without adding a module or rewriting the module description", () => {
+  const files = { "checkout.py": "MAX_ORDERS = 3\n" };
+  const change = (text) => ruleEdits({ files }, { "checkout.py": text + "\n" }, 2);
+  const [edit] = change("MAX_ORDERS = 2");
+  assert.equal(edit.previous, "MAX_ORDERS = 3");
+  assert.equal(edit.condition, "MAX_ORDERS = 2");
+  assert.equal(change("OTHER = 2"), undefined);
+  assert.equal(change("MAX_ORDERS = read_limit()"), undefined);
+  const node = {
+    id: "entry",
+    capability: { key: "entry", files: ["checkout.py"] },
+    rule: "限制下单次数",
+    evidence: [{ ...edit.ref, revision: 1 }],
+  };
+  const base = { revision: 1, layers: { project: { architecture: {}, nodes: [node], edges: [] } } };
+  const graph = projectRules(base, 2, [edit]);
+  assert.equal(graph.layers.project.nodes.length, 1);
+  assert.equal(graph.layers.project.nodes[0].rule, node.rule);
+  assert.equal(graph.layers.project.nodes[0].evidence[0].revision, 2);
+  assert.equal(node.evidence[0].revision, 1);
+});

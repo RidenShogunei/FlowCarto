@@ -17,8 +17,18 @@ const sensitive = (s: string) => restrictedLine(s) || /bearer\s+\S+|-----BEGIN|\
 
 // Only accept a comparison with an unchanged surrounding statement. An insertion,
 // a new invocation, a moved line, or a new branch must go through normal analysis.
-function statement(s: string) {
+function statement(s: string, python: boolean) {
   if (s.length > 240 || sensitive(s) || /["'\x60#]|\/\/|\/\*|\*\//.test(s)) return;
+  // A module-level Python constant can change without moving any graph anchors.
+  // Never infer its business effect from its identifier.
+  const declaration = python && /^([A-Z][A-Z0-9_]*\s*=\s*)(-?\d+(?:\.\d+)?|True|False)(\s*)$/.exec(s);
+  if (declaration)
+    return {
+      shape: JSON.stringify([declaration[1], declaration[3]]),
+      lhs: declaration[1].trim(),
+      op: "",
+      rhs: declaration[2],
+    };
   const literal =
     /^(\s*(?:return\s+|(?:export\s+)?const\s+[\w$]+\s*=\s*))(-?\d+(?:\.\d+)?|true|false|True|False)(\s*;?\s*)$/.exec(
       s,
@@ -62,8 +72,8 @@ export function ruleEdits(
     if (a.length !== b.length) return;
     for (let i = 0; i < a.length; i++) {
       if (a[i] === b[i]) continue;
-      const left = statement(a[i]),
-        right = statement(b[i]);
+      const left = statement(a[i], file.endsWith(".py")),
+        right = statement(b[i], file.endsWith(".py"));
       if (!left || !right || left.shape !== right.shape || edits.length >= 12) return;
       if (
         left.op &&
@@ -99,6 +109,11 @@ export function ruleEdits(
   return edits;
 }
 
+function simpleCaption(previous: string, condition: string) {
+  const left = /^(.+? = )(-?[\d.]+|True|False|true|false)$/.exec(previous);
+  return left && condition.startsWith(left[1]) ? previous + " → " + condition.slice(left[1].length) : undefined;
+}
+
 export function localChanges(base: number, revision: number, edits: RuleEdit[]): BusinessChanges {
   return {
     base,
@@ -116,6 +131,7 @@ export function localChanges(base: number, revision: number, edits: RuleEdit[]):
       fact: {
         label: "规则变化",
         summary: previous + " → " + condition,
+        caption: simpleCaption(previous, condition),
         before: previous,
         after: condition,
         effect: "",
@@ -156,7 +172,7 @@ export function projectRules(base: LogicAtlas, revision: number, edits: RuleEdit
   for (const layer of Object.values(atlas.layers)) {
     for (const n of layer.nodes) {
       const hits = editFor(n.evidence);
-      if (!hits.length) continue;
+      if (!hits.length || n.capability) continue;
       for (const e of hits) affected.add(e);
       n.rule = hits.map((e) => describe(e).rule).join(" ");
       if (n.terminal) n.title = describe(hits[0]).title;
@@ -169,9 +185,10 @@ export function projectRules(base: LogicAtlas, revision: number, edits: RuleEdit
   }
   for (const entry of atlas.overview?.entries ?? []) entry.source.revision = revision;
   for (const r of atlas.overview?.evidence ?? []) r.revision = revision;
-  // An uncited guard is independently inspectable, without an invented edge.
+  // The architecture view already lists all edits by file or under unplaced changes.
+  // Keep its module count and positions stable. Older flow-only maps need a fallback.
   const extra: LogicAction[] = edits
-    .filter((e) => !affected.has(e))
+    .filter((e) => !atlas.layers.project.architecture && !affected.has(e))
     .map((e) => ({
       ...describe(e),
       title: "独立规则 · " + describe(e).title,

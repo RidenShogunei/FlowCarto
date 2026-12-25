@@ -452,6 +452,7 @@ export class BusinessRun {
     publish: (r: ModelReport) => void,
     diagnostics: ((d: ModelDiagnostics) => void) | undefined,
     roundLimit: number,
+    session?: import("./canvasSession").CanvasSession,
   ) {
     const token = ++this.generation;
     const d: ModelDiagnostics = { startedAt: Date.now(), rounds: 0, retryCount: 0 };
@@ -535,6 +536,7 @@ export class BusinessRun {
             focus,
             this.state.gaps[id],
             compact,
+            session,
           );
         result =
           this.depth === undefined

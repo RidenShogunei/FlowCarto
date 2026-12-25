@@ -22,6 +22,7 @@ type Panel =
 export function ArchitectureMap({ Plot, ...props }: PlotProps & { Plot: ComponentType<PlotProps> }) {
   const { layer, changes, design, locateFile } = props;
   const [parent, inside] = useState(props.camera.group);
+  const [showLayers, toggleLayers] = useState(false);
   const [path, setPath] = useState(props.camera.scenario ?? "");
   const highlight = (s: string) => {
     props.camera.scenario = s;
@@ -273,39 +274,66 @@ export function ArchitectureMap({ Plot, ...props }: PlotProps & { Plot: Componen
                 ← {reviewing ? (module ? "返回业务逻辑" : "返回总览") : inspecting ? "返回审阅" : "返回上一级"}
               </button>
             )}
-            <button className="am-home" onClick={top}>
-              架构总览
-            </button>
+            {context || module || queue ? (
+              <button className="am-home" onClick={top}>
+                架构总览
+              </button>
+            ) : (
+              <strong className="am-home">业务架构</strong>
+            )}
             {context && <span>›　{index.get(context)?.title}</span>}
             {inspecting && module && <button onClick={back}>›　改动审阅</button>}
             {module && <span>›　{module.title}</span>}
             {reviewing && <b>›　改动审阅</b>}
-            {!module && !queue && tools}
+            {!module && !queue && (paths.length > 0 || !!report || mismatches.length > 0 || !!gaps) && (
+              <button
+                className="am-layers"
+                aria-expanded={showLayers}
+                title="业务路径、实现路径和归属检查"
+                onClick={() => toggleLayers(!showLayers)}
+              >
+                图层{pathIds ? " · 已筛选" : mismatches.some((x) => x.verified) ? " · 约束冲突" : ""}{" "}
+                {showLayers ? "⌃" : "⌄"}
+              </button>
+            )}
             <div className="am-spacer" />
             {!module && !queue && <button onClick={() => detail(true)}>完整连线</button>}
             {!reviewing && !!changed.length && (
-              <button onClick={() => onReview(module?.items.length ? { moduleId: module.id } : {})}>
-                {module?.items.length ? "审阅本模块" : "审阅逻辑与架构"}　
+              <button
+                className="am-review-link"
+                onClick={() => onReview(module?.items.length ? { moduleId: module.id } : {})}
+              >
+                {module?.items.length ? "审阅本模块" : "查看变化"} ·
                 {logicChanges(module?.items.length ? module.items : changed, data.modules).length} 项
               </button>
             )}
+            {props.canvasTools}
           </div>
           {review.error && !reviewing && <small role="alert">{review.error}</small>}
         </>
       )}
       {(full || (!module && !queue)) && (
         <>
-          {full && <div className="am-head">{tools}</div>}
-          <EvidencePanel
-            report={report}
-            supplement={props.supplement}
-            locate={locateFile}
-            moduleName={(f) => {
-              const i = owner(f);
-              return i == null ? undefined : graph.nodes[i].title;
-            }}
-            select={(i) => choose(i == null || !report ? undefined : { revision: report.revision, index: i })}
-          />
+          {full && (
+            <div className="am-head">
+              {tools}
+              <div className="am-spacer" />
+              {props.canvasTools}
+            </div>
+          )}
+          {showLayers && !full && <div className="am-head am-extras">{tools}</div>}
+          {(showLayers || full) && (
+            <EvidencePanel
+              report={report}
+              supplement={props.supplement}
+              locate={locateFile}
+              moduleName={(f) => {
+                const i = owner(f);
+                return i == null ? undefined : graph.nodes[i].title;
+              }}
+              select={(i) => choose(i == null || !report ? undefined : { revision: report.revision, index: i })}
+            />
+          )}
           {pathIds && (
             <div className="am-path">
               {pathIds.map((n, i) => (

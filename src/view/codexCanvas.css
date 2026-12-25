@@ -18,7 +18,7 @@ body {
   flex-wrap: wrap;
 }
 .fc header {
-  padding: 13px 0;
+  padding: 10px 0;
   border-bottom: 1px solid var(--rule);
 }
 .fc header img {
@@ -36,8 +36,41 @@ body {
   font-size: 12px;
   color: var(--muted);
 }
+.fc-project {
+  border-left: 1px solid var(--strong-rule);
+  padding-left: 12px;
+  max-width: min(24vw, 360px);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--text);
+  font-size: 13px;
+}
 .fc-status {
+  display: inline-flex;
+  align-items: center;
   margin-right: auto;
+  padding: 5px 4px 5px 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+}
+.fc-status:hover {
+  background: var(--accent-well);
+  color: var(--accent);
+}
+.fc-status svg {
+  margin-left: 4px;
+}
+@media (max-width: 960px) {
+  .fc-project {
+    display: none;
+  }
+}
+.fc button:focus-visible,
+.fc summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 .fc-status:before {
   content: "";
@@ -326,7 +359,6 @@ body {
   letter-spacing: -0.03em;
 }
 .fc-intro small,
-.fc-on,
 .fc-review b {
   color: var(--ink);
 }
@@ -346,45 +378,131 @@ body {
 }
 .fc-pane .fc-location {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 0 14px;
+  flex-wrap: wrap;
+  gap: 6px;
   padding: 6px 0;
 }
 .fc-location nav {
   padding: 0;
-  min-width: 0;
-  gap: 4px;
-}
-.fc-location .fc-business-status {
   flex: 1 1 auto;
-  gap: 4px 10px;
+  min-width: 0;
 }
-.fc-location:has(.fc-more[open]) .fc-business-status {
-  flex-basis: 100%;
-}
-.fc-location .fc-primary {
-  padding: 6px 12px;
+.fc-location .fc-summary {
+  margin: 0;
 }
 .fc-business-status {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 5px 12px;
-  margin: 4px 0;
+  gap: 6px;
   color: var(--muted);
   font-size: 12px;
 }
-.fc-business-status > button {
+.fc-pane > .fc-business-status {
+  justify-content: flex-end;
+  margin: 6px 0;
+}
+.fc .fc-business-status > button:not(.fc-primary) {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text);
+  background: none;
+  border: 1px solid transparent;
+  font-size: 12px;
+  padding: 4px 7px;
+}
+.fc .fc-business-status > button:hover {
+  background: var(--accent-well);
   color: var(--accent);
-  padding: 4px 6px;
 }
-.fc-business-status > button.fc-primary {
-  color: white;
-  background: var(--brand, #404ac7);
+.fc .fc-business-status > button i {
+  width: 6px;
+  height: 6px;
+  border-radius: 100%;
+  background: var(--changed-wire);
 }
-.fc-business-status > button:first-of-type {
-  margin-left: auto;
+.fc-coverage {
+  color: var(--caution);
+  font-size: 12px;
+}
+.fc-dialog {
+  padding: 0;
+  width: min(500px, 96vw);
+  max-height: 88dvh;
+  overflow: auto;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--strong-rule);
+  border-radius: 14px;
+  box-shadow: 0 20px 75px #0003;
+  scrollbar-width: thin;
+}
+.fc-dialog::backdrop {
+  background: #10172555;
+  backdrop-filter: blur(2px);
+}
+.fc-dialog-content {
+  font-size: 13px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.fc-dialog-title,
+.fc-dialog-content > section > div {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+.fc-dialog-title {
+  position: sticky;
+  top: 0;
+  justify-content: space-between;
+  z-index: 1;
+  background: var(--surface);
+  font-size: 16px;
+  padding: 14px 20px;
+  border-bottom: 1px solid var(--rule);
+}
+.fc-dialog-content > section {
+  padding: 16px 20px;
+}
+.fc-dialog-content > section + section {
+  border-top: 1px solid var(--rule);
+}
+.fc-dialog-content > section > div,
+.fc-dialog-content > section > p,
+.fc-dialog-content > section > details {
+  margin: 8px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+.fc-dialog-content > section > div > button,
+.fc-dialog-title button {
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  padding: 6px 10px;
+  color: var(--accent);
+  background: none;
+  font-size: 13px;
+}
+.fc-dialog-content > section > div > button:disabled {
+  opacity: 0.55;
+}
+.fc-dialog-content > section > div > button:enabled:hover,
+.fc-dialog-title button:hover {
+  background: var(--accent-well);
+}
+.fc-dialog-title button {
+  display: flex;
+  border: none;
+}
+.fc-dialog-content label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
 }
 .fc-summary {
   margin: 4px 0 12px;
@@ -395,75 +513,6 @@ body {
   line-height: 1.6;
   max-height: 11vh;
   overflow: auto;
-}
-.fc-more summary {
-  cursor: pointer;
-  padding: 5px 0;
-  color: var(--text);
-}
-.fc-more[open] {
-  flex-basis: 100%;
-}
-.fc-more > div {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 16px;
-  align-items: center;
-  padding: 8px 12px;
-  border-left: 2px solid var(--strong-rule);
-  background: var(--surface);
-}
-.fc-more button {
-  font: inherit;
-  color: var(--accent);
-  background: none;
-  border: 1px solid var(--rule);
-  border-radius: 5px;
-  padding: 4px 6px;
-}
-.fc .fc-round {
-  margin-bottom: 8px;
-  gap: 6px 12px;
-  padding: 6px 10px;
-  border: 1px solid var(--rule);
-  border-radius: 7px;
-  background: color-mix(in srgb, var(--surface) 70%, var(--paper));
-}
-.fc .fc-round .fc-overview {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-width: 0;
-  flex: 1 1 320px;
-  text-align: left;
-  padding: 2px 0;
-  border: 0;
-  background: none;
-  color: var(--text);
-  font-size: 13px;
-}
-.fc-overview b {
-  font-weight: 600;
-  color: var(--ink);
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-}
-.fc-overview span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.fc-overview:hover span {
-  color: var(--accent);
-}
-@media (max-width: 540px) {
-  .fc .fc-round .fc-overview {
-    display: grid;
-    gap: 4px;
-  }
-  .fc-overview b {
-    white-space: normal;
-  }
 }
 .fc-gaps {
   font-size: 12px;
@@ -503,28 +552,11 @@ body {
   .fc header strong {
     display: none;
   }
-  .fc header .fc-model {
-    margin-left: auto;
-  }
-  .fc .fc-round .fc-overview {
-    display: flex;
-    flex: 1 1 auto;
-    min-width: 0;
-  }
-  .fc .fc-overview span {
+  .fc .fc-model span {
     display: none;
-  }
-  .fc .fc-round {
-    gap: 2px;
-  }
-  .fc .fc-location {
-    padding: 0;
   }
   .fc .fc-location nav {
     padding: 0;
-  }
-  .fc .fc-location .fc-business-status {
-    gap: 2px 7px;
   }
   .fc .fc-pane .fc-body:has(.mp) {
     min-height: 405px;
@@ -564,10 +596,7 @@ body {
   white-space: nowrap;
 }
 .fc-model span {
-  max-width: 180px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  color: var(--accent);
+  color: var(--text);
 }
 .fc-settings {
   color: var(--text);

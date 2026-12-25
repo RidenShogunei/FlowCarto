@@ -207,6 +207,7 @@ function ExpandedPlot({
   reviewParent?: LogicAction;
   projectLayer?: LogicLayer;
   childLayer?: (index: number) => LogicLayer | undefined;
+  canvasTools?: import("react").ReactNode;
   renderEvidence?: import("./mapData").MapPathProps["renderEvidence"];
   reviewItems?: (n: LogicAction) => BusinessChange[];
   reviewContainer?: (i: number) => boolean;

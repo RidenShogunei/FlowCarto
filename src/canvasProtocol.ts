@@ -27,6 +27,7 @@ export type CanvasSnapshot = {
 export type BusinessView = {
   evidenceReport?: import("./flowEvidence").EvidenceReport;
   fullSource?: boolean;
+  session?: "ready" | "delta" | "single";
   retryBuild?: boolean;
   sourceIssue?: string;
   architectureRefresh?: {

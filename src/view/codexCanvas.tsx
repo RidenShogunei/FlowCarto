@@ -1,3 +1,4 @@
+import { CanvasDialog } from "./canvasDialog";
 import { canvasFetch, editor } from "./canvasTransport";
 import { DesignChannel, canvasChannel } from "./designBridge";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -165,7 +166,7 @@ function App({ visible }: { visible: boolean }) {
   const [state, set] = useState<CanvasUpdate>({ serial: -1 });
   const [status, report] = useState("正在连接");
   const [stopped, stop] = useState(false);
-  const [confirmStop, askStop] = useState(false);
+  const [monitor, inspectMonitor] = useState(false);
   const [settings, configure] = useState(document.body.dataset.settings === "true");
   useEffect(() => {
     if (!editor) return;
@@ -204,7 +205,7 @@ function App({ visible }: { visible: boolean }) {
     }
   };
   useEffect(() => {
-    if (!visible || business || settings) return;
+    if (!visible || business || settings || monitor) return;
     const escape = (e: KeyboardEvent) => {
       if (e.key === "Escape" && !e.defaultPrevented) back();
     };
@@ -309,10 +310,20 @@ function App({ visible }: { visible: boolean }) {
       <header>
         <img src={document.body.dataset.icon || "/icon.png"} alt="" />
         <strong>FlowCarto</strong>
-        <span className="fc-status" data-on={status === "实时跟随" && !state.error}>
+        <span className="fc-project" title={data.project}>
+          {data.project}
+        </span>
+        <button
+          className="fc-status"
+          aria-haspopup="dialog"
+          title="项目监听与索引详情"
+          onClick={() => inspectMonitor(true)}
+          data-on={status === "实时跟随" && !state.error}
+        >
           {state.error ? "更新暂停" : state.polling && status === "实时跟随" ? "定时同步 · 约 2 秒" : status} · R
           {data.revision}
-        </span>
+          <Icon name="down" size={12} />
+        </button>
         <div className="fc-switch">
           <button aria-pressed={business} onClick={() => switchMode("business")}>
             {state.business?.busy && !business ? "AI 业务图 · 运行中" : "AI 业务图"}
@@ -321,8 +332,14 @@ function App({ visible }: { visible: boolean }) {
             源码图
           </button>
         </div>
-        <button className="fc-stop fc-model" title={state.modelLabel} onClick={() => configure(true)}>
-          模型设置 <span>{state.modelLabel}</span>
+        <button
+          className="fc-stop fc-model"
+          title={"模型设置 · " + state.modelLabel}
+          aria-label="模型设置"
+          onClick={() => configure(true)}
+        >
+          <Icon name="config" />
+          <span>模型设置</span>
         </button>
         {editor && document.body.dataset.surface === "sidebar" && (
           <button className="fc-stop" onClick={() => editor?.postMessage({ type: "openCanvas" })}>
@@ -336,34 +353,57 @@ function App({ visible }: { visible: boolean }) {
             else localStorage.setItem("theme", m.theme);
           }}
         />
-        {!confirmStop ? (
-          <button className="fc-stop" onClick={() => askStop(true)}>
-            停止监听
-          </button>
-        ) : (
-          <>
-            <span>所有连接到本项目的画布都会断开</span>
-            <button className="fc-stop" onClick={() => askStop(false)}>
-              取消
-            </button>
-            <button
-              className="fc-stop"
-              onClick={async () => {
-                try {
-                  if ((await api("/stop", "POST")).ok) {
-                    editor?.postMessage({ type: "canvasOutline" });
-                    stop(true);
-                  }
-                } catch {
-                  report("连接已断开");
-                }
-              }}
-            >
-              确认停止项目监听
-            </button>
-          </>
-        )}
       </header>
+      {visible && monitor && (
+        <CanvasDialog title="项目监听" close={() => inspectMonitor(false)}>
+          <section>
+            <strong>
+              {data.project} · R{data.revision}
+            </strong>
+            <p>
+              {status} · {data.files.filter((f) => f.change !== "删除").length} 个文件 ·{" "}
+              {data.indexing ? "正在更新调用关系" : data.calls.length + " 处静态调用"}
+            </p>
+
+            {data.index && (
+              <p>
+                解析 {data.index.parsed.length} 个文件 · 复用 {data.index.reused} 个
+              </p>
+            )}
+            {data.index?.scriptTiming && (
+              <p>
+                脚本解析 {data.index.scriptTiming.parseMs} ms · 建立类型关系 {data.index.scriptTiming.programMs} ms
+                · 遍历 {data.index.scriptTiming.walkMs} ms
+              </p>
+            )}
+            <p>更新于 {new Date(data.time).toLocaleTimeString("zh-CN", { hour12: false })}</p>
+          </section>
+          <section>
+            <strong>停止项目监听</strong>
+            <p>这会断开所有连接到本项目的画布。</p>
+            <div>
+              <button onClick={() => inspectMonitor(false)}>取消</button>
+              <button
+                className="fc-stop"
+                onClick={async () => {
+                  try {
+                    if ((await api("/stop", "POST")).ok) {
+                      editor?.postMessage({ type: "canvasOutline" });
+                      inspectMonitor(false);
+                      stop(true);
+                    }
+                  } catch {
+                    report("连接已断开");
+                    inspectMonitor(false);
+                  }
+                }}
+              >
+                确认停止项目监听
+              </button>
+            </div>
+          </section>
+        </CanvasDialog>
+      )}
       {state.indexError && <div role="alert">{state.indexError}</div>}
       {visible && settings && (
         <CanvasSettings token={token} project={data.project} close={() => configure(false)} />
@@ -375,7 +415,7 @@ function App({ visible }: { visible: boolean }) {
             view={state.error ? { ...state.business, sourceIssue: state.error } : state.business}
             snapshot={data}
             api={api}
-            active={visible && business && !settings}
+            active={visible && business && !settings && !monitor}
             modelLabel={state.modelLabel}
             home={businessHome}
             jump={jump}
@@ -435,18 +475,6 @@ function App({ visible }: { visible: boolean }) {
               {data.files.filter((f) => f.change !== "删除").length} 个文件 ·{" "}
               {data.indexing ? "正在更新调用关系" : data.calls.length + " 处静态调用"}
             </span>
-            {data.index && (
-              <span>
-                解析 {data.index.parsed.length} 个文件 · 复用 {data.index.reused} 个
-              </span>
-            )}
-            {data.index?.scriptTiming && (
-              <span>
-                脚本解析 {data.index.scriptTiming.parseMs} ms · 建立类型关系 {data.index.scriptTiming.programMs} ms
-                · 遍历 {data.index.scriptTiming.walkMs} ms
-              </span>
-            )}
-            <span>更新于 {new Date(data.time).toLocaleTimeString("zh-CN", { hour12: false })}</span>
             {pages > 1 && (
               <span>
                 <button disabled={!current} onClick={() => turn(current - 1)}>

@@ -1,6 +1,6 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { closeSync, lstatSync, openSync, readdirSync, readSync, realpathSync, statSync } from "node:fs";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { delimiter, dirname, extname, isAbsolute, join } from "node:path";
 import { StringDecoder } from "node:string_decoder";
@@ -792,6 +792,90 @@ function firstLine(text: string) {
       .map((entry) => entry.trim())
       .find(Boolean) ?? "";
   return line.length > 200 ? line.slice(0, 200) + "…" : line;
+}
+
+// A long-lived server has no --ignore-user-config flag. Disable configured MCP
+// servers by name before launch and refuse profiles with custom routing or hooks.
+// The preview runs with the same user configuration as the actual server.
+async function sessionOverrides(host: Host) {
+  const home = environmentValue(host.env, "CODEX_HOME") || join(homedir(), ".codex");
+  const config = await readFile(join(home, "config.toml"), "utf8").catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return "";
+    throw error;
+  });
+  if (
+    /^\s*(?:\[.*(?:model_providers\.["']?openai["']?[.\]]|hooks|otel|profiles\.)|(?:profile|model_instructions_file|instructions|developer_instructions|openai_base_url|chatgpt_base_url|model_catalog_json|mcp_servers|model_providers)\s*=|model_provider\s*=\s*(?!\s*["']openai["']))/m.test(
+      config,
+    )
+  )
+    return;
+  const servers = new Set<string>();
+  for (const line of config.split(/\r?\n/)) {
+    if (!/^\s*\[?\s*["']?mcp_servers\b/.test(line)) continue;
+    const name = /^\s*\[mcp_servers\.["']?([\w-]+)["']?(?:\]|\.)/.exec(line)?.[1];
+    if (!name) return;
+    servers.add(name);
+  }
+  return [...servers].map((name) => "mcp_servers." + name + ".enabled=false");
+}
+
+export function checkCanvasTrust() {
+  if (!workspaceTrusted()) throw new CliError("untrusted", untrustedMessage);
+}
+
+export async function startCanvasCodex(profile: CliProfile, signal: AbortSignal) {
+  checkCanvasTrust();
+  if (profile.cli !== "codex" || !validCliModel.test(profile.cliModel)) return;
+  const host = currentHost();
+  const overrides = await sessionOverrides(host);
+  if (!overrides) return;
+  const command = resolveCodexCommand(profile.path, host);
+  const root = await mkdtemp(join(tmpdir(), "flowcarto-session-"));
+  const cwd = join(root, "workspace"),
+    catalog = join(root, "models.json");
+  const clean = () => rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }).catch(() => {});
+  let child: ChildProcess | undefined;
+  try {
+    await mkdir(cwd);
+    const options = { cwd, maxChars: 32 * 1024 * 1024 };
+    const offline = async (args: string[]) => {
+      const r = await capture(command, args, host, signal, 30000, options);
+      signal.throwIfAborted();
+      if (r.error || r.code !== 0 || r.timedOut || r.truncated) throw Error("Codex 仅支持单次调用");
+      return r.stdout;
+    };
+    const bundled = await offline(["debug", "models", "--bundled"]);
+    await writeFile(catalog, restrictCodexCatalog(bundled), "utf8");
+    const config = [
+      ...codexConfig(catalog),
+      ...overrides,
+      "notify=[]",
+      'history.persistence="none"',
+      'sandbox_mode="read-only"',
+      'model_provider="openai"',
+      "model=" + toml(profile.cliModel),
+    ].flatMap((v) => ["--config", v]);
+    const tools = advertisedTools(
+      await offline([
+        "debug",
+        "prompt-input",
+        ...config,
+        "--config",
+        'openai_base_url="http://127.0.0.1:9/v1"',
+        "--config",
+        'chatgpt_base_url="http://127.0.0.1:9/backend-api/"',
+        "workbench",
+      ]),
+    );
+    if (!tools || tools.length) return;
+    signal.throwIfAborted();
+    checkCanvasTrust();
+    child = launch(command, ["app-server", "--listen", "stdio://", "--strict-config", ...config], cwd, host);
+    child.once("close", () => void clean());
+    return { child, cwd };
+  } finally {
+    if (!child) await clean();
+  }
 }
 
 const loginHint = "Codex CLI 未登录或登录已失效。请在终端运行 codex login 完成登录，然后在设置中重新检测。";
