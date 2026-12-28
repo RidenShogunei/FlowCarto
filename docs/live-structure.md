@@ -97,3 +97,5 @@ VSIX、Codex 和 OpenCode 三个安装包通过 build-canvas.mjs 产出相同的
 OpenCode 安装包直接使用原生 skills/flowcarto 目录，安装器只替换带有 FlowCarto 版本标记的技能，暂存完成后再切换目录。Codex 与 OpenCode 的指令和脚本通过 package-skill.mjs 共用，package_beta.py 核对三个包的服务与前端字节一致。
 
 模型后端按 CLI 版本分流：1.x 使用 --pure，2.x 使用 --standalone 和 --archived，避免连接日常后台。临时配置只保留提供方与模型字段，2.x 仅启用模型发现、提供方和专用代理配置插件，禁用工具并拒绝原生工具事件。2.x 复用原账号数据库，归档会话按 OpenCode 数据管理清理；临时配置和请求工作区退出时删除。模型变体通过 #variant 传递，1.x 仍使用 --variant。
+
+本轮对比的失败与重试读取 changes.round，累计对比继续读取 changes。改动解读保留经敏感文本检查的失败原因，并在重试或失败项全部消失后清除。阶段提示复用 ReviewClock，不把取材模式显示为进行中的请求。

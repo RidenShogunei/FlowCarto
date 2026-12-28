@@ -268,7 +268,8 @@ export class CanvasBusiness {
     await this.evidenceQueue?.supplement(revision, key, profile);
   }
   retryNotes() {
-    if (this.state.sourceIssue || !this.profile || !this.latest || this.watch.state?.status !== "failed") return;
+    const review = this.watch.state?.round ?? this.watch.state;
+    if (this.state.sourceIssue || !this.profile || !this.latest || review?.status !== "failed") return;
     this.watch.sync(this.latest, selection, this.profile);
     this.emit();
   }
