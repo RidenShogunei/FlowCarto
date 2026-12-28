@@ -1,4 +1,4 @@
-"""Build the Codex archive and verify both installable beta artifacts."""
+"""Build the assistant archives and verify all installable beta artifacts."""
 import hashlib
 import json
 import subprocess
@@ -56,22 +56,49 @@ def build_codex(output, version):
         require(bundle.testzip() is None, "Codex ZIP CRC error")
 
 
+def build_opencode(output, version):
+    with TemporaryDirectory() as temp:
+        root = Path(temp)
+        subprocess.run(["node", "scripts/package-opencode.mjs", str(root)], check=True)
+        with ZipFile(output, "w", compression=ZIP_DEFLATED) as bundle:
+            for file in sorted(root.rglob("*")):
+                if file.is_file():
+                    bundle.write(file, file.relative_to(root).as_posix())
+    with ZipFile(output) as bundle:
+        skill = "skills/flowcarto/"
+        meta = json.loads(bundle.read(skill + "flowcarto.json"))
+        require(meta == {"name": "flowcarto", "version": version}, "OpenCode version differs")
+        for name in ("SKILL.md", "LICENSE", "THIRD_PARTY_NOTICES.txt", "scripts/inspect.cjs",
+                     "scripts/canvas.cjs", "scripts/viewer.js", "scripts/viewer.css"):
+            require(bundle.getinfo(skill + name).file_size, f"Missing OpenCode {name}")
+        require(bundle.read("install.mjs") == Path("scripts/install-opencode.mjs").read_bytes(),
+                "Stale OpenCode installer")
+        for file in Path("analyzer").glob("*.py"):
+            require(bundle.read(skill + "scripts/" + file.as_posix()) == file.read_bytes(), f"Stale {file}")
+        require(bundle.testzip() is None, "OpenCode ZIP CRC error")
+
+
 def main():
     package = json.loads(Path("package.json").read_text(encoding="utf-8"))
     version = package["version"]
     vsix = Path(f"{package['name']}-{version}.vsix")
     dist = Path("dist")
     codex = dist / f"flowcarto-codex-{version}.zip"
+    opencode = dist / f"flowcarto-opencode-{version}.zip"
     verify_vsix(vsix, package)
     build_codex(codex, version)
-    with ZipFile(vsix) as editor, ZipFile(codex) as canvas:
+    build_opencode(opencode, version)
+    with ZipFile(vsix) as editor, ZipFile(codex) as canvas, ZipFile(opencode) as open_canvas:
         for name in ("viewer.js", "viewer.css", "canvas.cjs"):
             require(editor.read("extension/dist/canvas/" + name) ==
-                    canvas.read("plugins/flowcarto/skills/flowcarto/scripts/" + name),
-                    f"Editor and Codex builds diverged: {name}")
+                    canvas.read("plugins/flowcarto/skills/flowcarto/scripts/" + name) ==
+                    open_canvas.read("skills/flowcarto/scripts/" + name),
+                    f"Editor, Codex and OpenCode builds diverged: {name}")
+        require(canvas.read("plugins/flowcarto/skills/flowcarto/SKILL.md") ==
+                open_canvas.read("skills/flowcarto/SKILL.md"), "Assistant instructions diverged")
     checksums = "".join(
         f"{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.name}\n"
-        for path in (vsix, codex)
+        for path in (vsix, codex, opencode)
     )
     (dist / "SHA256SUMS").write_text(checksums, encoding="ascii", newline="\n")
     print(checksums, end="")

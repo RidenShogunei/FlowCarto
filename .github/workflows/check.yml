@@ -22,7 +22,7 @@ jobs:
       - run: npm ci
       - run: npm run check
       - run: npm run package:beta
-      - name: Save both beta packages and checksums
+      - name: Save beta packages and checksums
         if: startsWith(github.ref, 'refs/heads/preview/')
         uses: actions/upload-artifact@v7
         with:
@@ -30,5 +30,6 @@ jobs:
           path: |
             business-logic-workbench-*.vsix
             dist/flowcarto-codex-*.zip
+            dist/flowcarto-opencode-*.zip
             dist/SHA256SUMS
           if-no-files-found: error

@@ -16,6 +16,7 @@ test("the extension keeps its upgrade identity and ships the advertised assets",
   assert.equal(lock.version, pkg.version);
   assert.equal(pkg.repository.url, "https://github.com/RidenShogunei/FlowCarto.git");
   assert.ok(text("README.md").includes("flowcarto-codex-" + pkg.version + ".zip"));
+  assert.ok(text("README.md").includes("flowcarto-opencode-" + pkg.version + ".zip"));
   assert.match(text("README.md"), /开源内测版/);
   assert.match(text("LICENSE"), /^MIT License/);
   assert.ok(text("README.md").includes(pkg.name + "-" + pkg.version + ".vsix"));
