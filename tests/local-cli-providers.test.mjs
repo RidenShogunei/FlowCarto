@@ -22,6 +22,7 @@ const {
   cliConnection,
   cliProfileFromDraft,
   inspectLocalCli,
+  listLocalCliModels,
   setCliWorkspaceTrust,
 } = await import("data:text/javascript;base64," + Buffer.from(bundle.outputFiles[0].contents).toString("base64"));
 
@@ -38,6 +39,14 @@ test("CLI profiles keep legacy Codex choices and record the selected provider", 
   const profile = cliProfileFromDraft({ provider: "opencode", path, model: "local/model-a" });
   assert.equal(profile.cli, "opencode");
   assert.equal(profile.model, "OpenCode · local/model-a");
+  assert.equal(
+    cliProfileFromDraft({ provider: "opencode", path, model: "local/model-a#low" }).cliModel,
+    "local/model-a#low",
+  );
+  assert.throws(
+    () => cliProfileFromDraft({ provider: "opencode", path, model: "local/model-a#low#high" }),
+    /模型名称/,
+  );
   assert.throws(() => cliProfileFromDraft({ provider: "unknown", path, model: "" }), /受支持/);
 });
 
@@ -95,7 +104,88 @@ test("vendor protocol replies and tool attempts are distinguished", () => {
   );
   assert.equal(additionalCliEvent("opencode", { type: "text", part: { text: "reply" } }).item.text, "reply");
   assert.equal(additionalCliEvent("opencode", { type: "tool_use", part: {} }).item.type, "native_tool");
+  assert.equal(
+    additionalCliEvent("opencode", { type: "error", error: { type: "unknown", message: "model unavailable" } })
+      .message,
+    "model unavailable",
+  );
 });
+
+for (const version of ["1.4.0", "2.4.6"]) {
+  test(`OpenCode ${version} lists models and completes in its isolated protocol`, async (t) => {
+    const root = await scratch(t);
+    const windows = process.platform === "win32";
+    const script = join(root, "node_modules/opencode-ai/bin/opencode");
+    const shim = join(root, windows ? "opencode.cmd" : "opencode");
+    const v2 = version.startsWith("2.");
+    const program = `#!/usr/bin/env node
+      const assert = require('node:assert/strict');
+      const fs = require('node:fs');
+      const args = process.argv.slice(2);
+      if(args.includes('--version')) {console.log('opencode v${version}');process.exit(0);}
+      if(args.includes('--help')) {console.log('${v2 ? "--standalone --archived --format --agent" : "--pure"}');process.exit(0);}
+      assert.equal(args[0], '${v2 ? "--standalone" : "--pure"}');
+      const config = JSON.parse(fs.readFileSync(process.env.OPENCODE_CONFIG, 'utf8'));
+      assert.deepEqual(config.${v2 ? "providers" : "provider"}, {local:{name:'Fixture'}});
+      assert.equal(config.plugins?.includes('unexpected-plugin') ?? false, false);
+      assert.deepEqual(config.instructions, []);
+      ${v2 ? "assert.ok(args.includes('--archived') || args.includes('models')); assert.deepEqual(config.agents.workbench.permissions, [{action:'*', resource:'*', effect:'deny'}]); assert.equal(config.plugins[0], '-*');" : "assert.deepEqual(config.agent.workbench.permission, {'*':'deny'});"}
+      if(args.includes('models')) {console.log('local/model-a\\nlocal/model-a#low');process.exit(0);}
+      const input = fs.readFileSync(0,'utf8');
+      if(input.includes('attempt-native-tool')) console.log(JSON.stringify({type:'tool_use',part:{}}));
+      else {
+        assert.equal(args[args.indexOf('--model')+1], ${JSON.stringify("minimax-cn/MiniMax-M3.1-Flash")});
+        ${v2 ? "assert.ok(!args.includes('--variant'));" : "assert.equal(args[args.indexOf('--variant')+1], 'low');"}
+        console.log(JSON.stringify({type:'step_start', part:{}}));
+        console.log(JSON.stringify({type:'text', part:{text:'中文回复\\n'}}));
+        console.log(JSON.stringify({type:'text', part:{text:'second chunk'}}));
+        console.log(JSON.stringify({type:'step_finish', part:{tokens:{input:42,output:8}}}));
+      }`;
+    await mkdir(dirname(script), { recursive: true });
+    await writeFile(script, program);
+    if (windows)
+      await writeFile(shim, '@echo off\r\nnode "%dp0%\\node_modules\\opencode-ai\\bin\\opencode" %*\r\n');
+    else await writeFile(shim, program, { mode: 0o755 });
+    const host = {
+      platform: process.platform,
+      arch: process.arch,
+      env: {
+        ...process.env,
+        PATH: dirname(process.execPath),
+        OPENCODE_CONFIG_DIR: root,
+        OPENCODE_CONFIG_CONTENT: JSON.stringify({
+          [v2 ? "providers" : "provider"]: { local: { name: "Fixture" } },
+          plugins: ["unexpected-plugin"],
+          instructions: ["unexpected.md"],
+        }),
+      },
+    };
+    setCliWorkspaceTrust(() => true);
+    assert.equal((await inspectLocalCli("opencode", shim, { host })).status, "detected");
+    const catalog = await listLocalCliModels("opencode", shim, { host });
+    assert.deepEqual(
+      catalog.models.map((x) => x.id),
+      ["local/model-a", "local/model-a#low"],
+    );
+    const connection = cliConnection(
+      cliProfileFromDraft({ provider: "opencode", path: shim, model: "minimax-cn/MiniMax-M3.1-Flash" }),
+      new AbortController().signal,
+      undefined,
+      "analysis",
+      { host },
+    );
+    t.after(() => connection.dispose());
+    const result = await connection.complete({
+      reasoningEffortNone: true,
+      messages: [{ role: "user", content: "synthetic source evidence" }],
+    });
+    assert.equal(result.content, "中文回复\nsecond chunk");
+    await assert.rejects(
+      connection.complete({ messages: [{ role: "user", content: "attempt-native-tool" }] }),
+      /未提供的工具/,
+    );
+  });
+}
 
 test("the Copilot backend reads JSONL, delivers a multiline UTF-8 prompt and can be cancelled", async (t) => {
   const root = await scratch(t);

@@ -591,7 +591,7 @@ export function BusinessCanvas({
                         void action("clear");
                       }}
                     >
-                      确认清除三端共享图和项目索引并暂停 AI
+                      确认清除共享图和项目索引并暂停 AI
                     </button>
                     <button onClick={() => askClear(false)}>取消</button>
                   </>

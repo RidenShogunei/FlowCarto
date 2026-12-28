@@ -82,6 +82,11 @@ export class CliModelRejectedError extends CliError {
 
 const currentHost = (): Host => ({ platform: process.platform, arch: process.arch, env: process.env });
 const validCliModel = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,99}$/;
+const validOpenCodeModel = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,99}(?:#[A-Za-z0-9][A-Za-z0-9._-]{0,39})?$/;
+
+function validModel(provider: CliProvider, model: string) {
+  return (provider === "opencode" ? validOpenCodeModel : validCliModel).test(model);
+}
 
 let workspaceTrusted: () => boolean = () => false;
 export const untrustedMessage = "当前工作区处于受限模式。信任此工作区后可检测和使用本机 CLI，也可选择模型 API。";
@@ -114,8 +119,10 @@ export function cliProfileFromDraft(value: unknown, platform: NodeJS.Platform = 
   if (path.length > 1024 || /[\r\n\0]/.test(path) || !absolute(path, platform)) {
     throw new Error("请填写 CLI 的单行绝对路径。");
   }
-  if (model && !validCliModel.test(model)) {
-    throw new Error("模型名称只能包含字母、数字以及 . _ : / -，最多 100 个字符。留空则使用 CLI 默认模型。");
+  if (model && !validModel(provider, model)) {
+    throw new Error(
+      "模型名称只能包含字母、数字以及 . _ : / -，最多 100 个字符。OpenCode 可追加 #variant。留空则使用 CLI 默认模型。",
+    );
   }
   return cliProfile(path, model, provider);
 }
@@ -1057,15 +1064,12 @@ export async function inspectLocalCli(
             : "只读接入仍需验证。";
       return result("incompatible", "已找到 " + name + "。" + detail, extra);
     }
-    if (provider === "opencode" && !version.startsWith("1.")) {
-      return result(
-        "incompatible",
-        "工作台目前只适配 OpenCode 1.x 的隔离模式。本机安装的是 " + version + "。",
-        extra,
-      );
+    if (provider === "opencode" && !/^[12]\./.test(version)) {
+      return result("incompatible", "工作台目前适配 OpenCode 1.x 和 2.x。本机安装的是 " + version + "。", extra);
     }
-    const help = await run(["--help"]);
-    const flags = additionalCliHelp[provider];
+    const v2 = provider === "opencode" && version.startsWith("2.");
+    const help = await run(v2 ? ["run", "--help"] : ["--help"]);
+    const flags = v2 ? ["--standalone", "--archived", "--format", "--agent"] : additionalCliHelp[provider];
     const helpText = help.stdout + "\n" + help.stderr;
     if (help.timedOut) return result("failed", "检查 " + name + " 的参数时超时，请重新检测。", extra);
     if (help.code !== 0 || flags.some((flag) => !helpText.includes(flag))) {
@@ -1121,15 +1125,25 @@ export async function listLocalCliModels(
     const command = resolveLocalCliCommand(provider, profile.path, host);
     if (signal?.aborted) return { models: [] };
     cwd = await mkdtemp(join(tmpdir(), "logic-workbench-models-"));
-    const env = provider === "opencode" ? (await additionalCliLaunch(provider, "", cwd, host.env)).env : undefined;
-    const args = provider === "codex" ? ["debug", "models"] : ["--pure", "models"];
+    const inspection =
+      provider === "opencode" ? await inspectLocalCli(provider, path, { signal, host }) : undefined;
+    if (inspection && inspection.status !== "detected" && inspection.status !== "ready")
+      throw new CliError(inspection.status, inspection.message);
+    const env =
+      provider === "opencode"
+        ? (await additionalCliLaunch(provider, "", cwd, host.env, inspection?.version)).env
+        : undefined;
+    const args =
+      provider === "codex"
+        ? ["debug", "models"]
+        : [inspection?.version?.startsWith("2.") ? "--standalone" : "--pure", "models"];
     const result = await capture(command, args, host, signal, 15_000, { cwd, env, maxChars: 32 * 1024 * 1024 });
     if (signal?.aborted) return { models: [] };
     if (result.code !== 0 || result.truncated) throw new Error("Model list unavailable");
 
     const models = new Map<string, CliModelOption>();
     const add = (id: unknown, label: unknown) => {
-      if (typeof id !== "string" || !validCliModel.test(id)) return;
+      if (typeof id !== "string" || !validModel(provider, id)) return;
       const name = typeof label === "string" ? label.trim().slice(0, 120) : "";
       if (!models.has(id)) models.set(id, { id, label: name || id });
     };
@@ -1247,9 +1261,11 @@ export function cliConnection(
     if (request.tools?.length) return { content: "", tools: [] };
     if (!workspaceTrusted()) throw new CliError("untrusted", untrustedMessage);
     const command = resolveLocalCliCommand(provider, profile.path, host);
+    let cliVersion: string | undefined;
     if (provider !== "codex") {
       compatibility ??= inspectLocalCli(provider, profile.path, { host, signal, verifyLogin: false });
       const inspected = await compatibility;
+      cliVersion = inspected.version;
       if (inspected.status !== "ready" && inspected.status !== "detected")
         throw failure() ?? new CliError(inspected.status, inspected.message);
     }
@@ -1272,10 +1288,11 @@ export function cliConnection(
         args = codexExecArgs(cwd, catalogFile, profile.cliModel);
       } else {
         if (!isAdditionalCli(provider)) throw new CliError("incompatible", "无法以只读模式启动 " + name + "。");
-        ({ args, env } = await additionalCliLaunch(provider, profile.cliModel, root, host.env));
-        // Use the provider's supported low variant only for short FlowCarto reviews.
+        ({ args, env } = await additionalCliLaunch(provider, profile.cliModel, root, host.env, cliVersion));
+        // V2 variants are provider-defined; retain its configured/default variant.
         if (
           provider === "opencode" &&
+          !cliVersion?.startsWith("2.") &&
           mode === "analysis" &&
           request.reasoningEffortNone &&
           /^minimax(?:-cn)?(?:-coding-plan)?\/MiniMax-M3\.1-Flash$/i.test(profile.cliModel)
