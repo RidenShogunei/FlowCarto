@@ -859,3 +859,54 @@ test("a quiet shared overview keeps controls discoverable without expanded count
     /建图请求|原样发送改动|开始新一轮|变化概览|审阅 AI 分支|审阅待定位改动|已读 0|建图完成/,
   );
 });
+
+test("the shared canvas shows the current review phase and round failure instead of a sending indicator", () => {
+  const layer = {
+    title: "订单",
+    nodes: [],
+    edges: [],
+    business: true,
+    architecture: { unassigned: [], paths: [] },
+  };
+  const atlas = { revision: 0, project: true, generation: "stable", layers: { project: layer } };
+  const progress = { done: 6, total: 8, active: ["a", "b"], failed: [], phase: "wait" };
+  const round = { base: 1, revision: 2, items: [], files: 0, incomplete: false, status: "reading", progress };
+  const render = (current) =>
+    renderToStaticMarkup(
+      createElement(instance.exports.BusinessCanvas, {
+        active: true,
+        api: noop,
+        jump: noop,
+        snapshot: { revision: 2, files: [], project: "Orders" },
+        view: {
+          enabled: true,
+          rounds: 0,
+          tasks: 1,
+          verified: 1,
+          atlas,
+          fullSource: true,
+          changes: {
+            base: 0,
+            revision: 2,
+            items: [],
+            files: 0,
+            incomplete: false,
+            round: current,
+          },
+        },
+      }),
+    );
+  const waiting = render(round);
+  assert.match(waiting, /等待首条回复/);
+  assert.match(waiting, /6\/8/);
+  assert.match(waiting, /原样发送已开启/);
+  assert.doesNotMatch(waiting, /原样发送中/);
+  const failed = render({
+    ...round,
+    status: "failed",
+    progress: { ...progress, active: [], failed: ["a", "b"], error: "OpenCode 没有正常返回版本信息。" },
+  });
+  assert.match(failed, /OpenCode 没有正常返回版本信息/);
+  assert.match(failed, /重试未完成项/);
+  assert.doesNotMatch(failed, /等待首条回复/);
+});

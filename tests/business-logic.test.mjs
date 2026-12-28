@@ -305,6 +305,11 @@ async function provider(t, answers) {
     const body = JSON.parse(Buffer.concat(chunks).toString());
     requests.push(body);
     const answer = answers[requests.length - 1];
+    if (answer instanceof Error) {
+      res.writeHead(503, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ error: { message: answer.message } }));
+      return;
+    }
     const content = JSON.stringify(
       (await (typeof answer === "function" ? answer(body) : answer)) ?? { missing: "无新证据" },
     );
@@ -1433,6 +1438,71 @@ test("an unanswered batch is bounded and retry in Codex never rebuilds or resend
   );
   assert.deepEqual(ids[0], ids[2]);
   assert.deepEqual(ids[0], ids[3]);
+});
+
+test("retry resumes a failed current round while retaining accepted changes", async (t) => {
+  const reply = explainWith("更新运费");
+  const { profile, requests } = await provider(t, [
+    overview,
+    rules,
+    reply,
+    new Error("fixture unavailable"),
+    reply,
+  ]);
+  let saved;
+  const first = new CanvasBusiness(
+    () => {},
+    () => profile,
+    5,
+    (data) => {
+      saved = data;
+    },
+  );
+  const base = ready(0, revision.files);
+  first.update(base);
+  first.enable();
+  await until(() => !!first.view.atlas && !first.view.busy);
+  first.pause(false);
+  const round = ready(1, revision.files);
+  const edited = ready(2, {
+    ...revision.files,
+    ...Object.fromEntries(
+      Array.from({ length: 8 }, (_, i) => [
+        "shipping/" + i + ".ts",
+        "export function cost" + i + "(){return " + (i + 10) + ";}",
+      ]),
+    ),
+  });
+  const c = new CanvasBusiness(
+    () => {},
+    () => profile,
+    5,
+  );
+  t.after(() => {
+    first.pause();
+    c.pause();
+  });
+  c.restored({ ...saved, round, last: { id: 2, hash: "same" } }, base, edited, Date.now(), undefined, round);
+  assert.equal(c.view.changes.round.base, 1);
+  const review = () => c.view.changes.round;
+  await until(() => review().status === "failed");
+  assert.equal(c.view.changes.status, undefined);
+  assert.equal(review().progress.done, 6);
+  assert.match(review().progress.error, /503/);
+  assert.equal(requests.length, 4);
+  c.retryNotes();
+  await until(() => review().status === "done");
+  assert.equal(review().progress.done, 8);
+  assert.equal(review().progress.failed.length, 0);
+  assert.equal(review().progress.error, undefined);
+  assert.equal(c.view.atlas.revision, 0);
+  assert.equal(c.view.rounds, 0);
+  const batches = requests.slice(2).map((req) => JSON.parse(req.messages.at(-1).content).map((x) => x.id));
+  assert.deepEqual(
+    batches.map((rows) => rows.length),
+    [6, 2, 2],
+  );
+  assert.deepEqual(batches[1], batches[2]);
 });
 
 test("a source outage neither opens a provider nor pauses an enabled map, and recovery keeps its checkpoint", async (t) => {

@@ -122,6 +122,7 @@ export class BusinessWatch {
   private since?: number;
   private failed = new Set<string>();
   private timedOut = false;
+  private error?: string;
   private phase?: ReviewPhase;
   private lastBatch?: ReviewTiming;
   constructor(
@@ -237,6 +238,7 @@ export class BusinessWatch {
     this.failed.clear();
     this.retry.clear();
     this.timedOut = false;
+    this.error = undefined;
     this.paint();
   }
   private missing() {
@@ -329,6 +331,7 @@ export class BusinessWatch {
           failed: live ? [...this.failed] : [],
           since: live ? this.since : undefined,
           timeout: live && this.timedOut,
+          error: live ? this.error : undefined,
         },
       };
     };
@@ -420,7 +423,10 @@ export class BusinessWatch {
       for (const key of this.failed) if (!retained.has(key)) this.failed.delete(key);
       const hashes = new Set(incoming.questions.map((q) => q.hash));
       for (const hash of this.retry) if (!hashes.has(hash)) this.retry.delete(hash);
-      if (!this.failed.size) this.timedOut = false;
+      if (!this.failed.size) {
+        this.timedOut = false;
+        this.error = undefined;
+      }
       this.pending = incoming;
       this.prune();
     }
@@ -432,6 +438,7 @@ export class BusinessWatch {
       this.failed.clear();
       this.retry.clear();
       this.timedOut = false;
+      this.error = undefined;
     }
     const missing = this.missing();
     this.queue.reconcile(missing);
@@ -554,6 +561,8 @@ export class BusinessWatch {
             typeof e === "object" &&
             "kind" in e &&
             ["idle", "total", "first-output"].includes(String(e.kind));
+          this.error =
+            safeText(e instanceof Error ? e.message.slice(0, 300) : "") || "模型请求未完成，请检查连接后重试。";
           for (const q of valid) this.failed.add(q.key);
           // A transport failure (including authentication or quota) is not
           // permission to issue a stream of new requests.

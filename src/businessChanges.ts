@@ -106,6 +106,7 @@ export type BusinessChanges = {
     failed: string[];
     since?: number;
     timeout?: boolean;
+    error?: string;
     phase?: ReviewPhase;
     lastBatch?: ReviewTiming;
   };

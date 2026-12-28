@@ -4,7 +4,7 @@ FlowCarto 通过 OpenCode 原生技能目录提供实时画布和一次性调用
 
 ## 安装或更新
 
-[下载 FlowCarto 4.7.0 OpenCode 安装包](https://github.com/RidenShogunei/FlowCarto/releases/download/v4.7.0-beta.1/flowcarto-opencode-4.7.0.zip)，解压后进入含有 `install.mjs` 和 `skills` 的目录，执行：
+[下载 FlowCarto 4.7.1 OpenCode 安装包](https://github.com/RidenShogunei/FlowCarto/releases/download/v4.7.1-beta.1/flowcarto-opencode-4.7.1.zip)，解压后进入含有 `install.mjs` 和 `skills` 的目录，执行：
 
 ```sh
 node install.mjs

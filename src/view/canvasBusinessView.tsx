@@ -18,7 +18,7 @@ import type { LogicAction, LogicAtlas, LogicLayer } from "../projectLogic";
 import type { SourceRef } from "../model";
 import { LogicPlot, wireKey, type Camera } from "./instrumentPlot";
 import { AnalysisStatus, canvasBuildState } from "./analysisStatus";
-import { ReviewDetails } from "./reviewTiming";
+import { ReviewDetails, reviewStages } from "./reviewTiming";
 import { withAddition } from "./growthGraph";
 import { reviewTargets } from "./reviewTargets";
 
@@ -369,7 +369,7 @@ export function BusinessCanvas({
     problem ||
     (!waiting && !view.retryBuild && view.error !== build.reason && view.error) ||
     view.cacheError ||
-    (reviewing?.status === "failed" ? "改动解读未完成，仍可查看源码差异" : undefined);
+    (reviewing?.status === "failed" ? progress?.error || "改动解读未完成，仍可查看源码差异" : undefined);
   const enable = !waiting && !retry && !busy && (
     <button className="fc-primary" onClick={() => void action("enable")}>
       {view.previousModel ? "沿用原图并启用新模型" : atlas ? "恢复智能更新" : "启用 AI 业务图"}
@@ -400,11 +400,15 @@ export function BusinessCanvas({
       )}
       {hasMap && !showProgress && (reading || snapshot.indexing) && (
         <span role="status">
-          {snapshot.indexing ? "索引中" : "解读中"}
+          {snapshot.indexing ? "索引中" : progress?.phase ? reviewStages[progress.phase] : "解读中"}
           {reading && progress?.total ? " " + progress.done + "/" + progress.total : ""}
         </span>
       )}
-      {view.fullSource && <span className="fc-coverage">原样发送中</span>}
+      {view.fullSource && (
+        <span className="fc-coverage" title="使用完整源码片段分析改动">
+          原样发送已开启
+        </span>
+      )}
       {enabled && !waiting && reviewing?.status === "failed" && (
         <button onClick={() => void action("retry")}>重试未完成项</button>
       )}

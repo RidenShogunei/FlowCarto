@@ -8,7 +8,7 @@ FlowCarto 提供 VSIX、Codex 和 [OpenCode](opencode.md) 三种安装包。VS C
 
 从新版入口打开画布时，旧服务会保存并退出，由新版服务接管。可选的 [Python 后台环境](analysis-engine.md) 与编辑器共用。「实现路径」即使在暂停智能更新时也能查看。
 
-[下载 FlowCarto 4.7.0 预览版 Codex 安装包](https://github.com/RidenShogunei/FlowCarto/releases/download/v4.7.0-beta.1/flowcarto-codex-4.7.0.zip)。解压 `flowcarto-codex-4.7.0.zip` 时请保留隐藏目录 `.agents`。GitHub 自动生成的 Source code 压缩包仅包含源码。
+[下载 FlowCarto 4.7.1 预览版 Codex 安装包](https://github.com/RidenShogunei/FlowCarto/releases/download/v4.7.1-beta.1/flowcarto-codex-4.7.1.zip)。解压 `flowcarto-codex-4.7.1.zip` 时请保留隐藏目录 `.agents`。GitHub 自动生成的 Source code 压缩包仅包含源码。
 
 需要支持 `codex plugin` 的 Codex、Node.js 22+ 和 Git。分析 Python 时还需要 Python 3.11+，Windows 使用 `python`，其他系统使用 `python3`。请在能读取本地项目的 Codex 会话中使用。
 
